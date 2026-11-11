@@ -29,6 +29,11 @@ inline void orphan_transfer(libusb_transfer *x, std::vector<uint8_t> &&buf) {
   x->callback = Orphan::done;
 }
 
+#if defined(__EMSCRIPTEN__) && defined(WSDR_JS_BULKIN)
+} // namespace wsdr
+#include "bulkin_js.h" // the web build's reader: WebUSB transfers kept queued from JavaScript
+namespace wsdr {
+#else
 class InOrderReader {
 public:
   // Fewest transfers a ring runs with when usbfs memory runs short (the 8812BU's default below 20 MS/s).
@@ -161,4 +166,5 @@ private:
   std::vector<Slot> _slots;
   std::deque<size_t> _fifo;
 };
+#endif
 } // namespace wsdr
