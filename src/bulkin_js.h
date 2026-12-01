@@ -49,6 +49,14 @@ public:
                              _len.data(), _status.data(), _buf.data(), _ring, _depth, kLen);
   }
 
+  size_t depth() const { return static_cast<size_t>(_depth); } // transferIn kept in flight
+  // Transfers completed and waiting at the head.
+  size_t ready() {
+    size_t n = 0;
+    while (n < static_cast<size_t>(_ring) && __atomic_load_n(&_done[(_head + n) % static_cast<uint64_t>(_ring)], __ATOMIC_ACQUIRE))
+      n++;
+    return n;
+  }
   struct Done {
     const uint8_t *data;
     int len;
