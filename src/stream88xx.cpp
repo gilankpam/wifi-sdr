@@ -348,7 +348,9 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
             stopped = true;
             break;
           }
-          const std::string why = first ? chip_state(r, cpu) : ""; // mid-stream the chip may not answer
+          // mid-stream too: where the program stands as a stall starts (a chip that does not answer: one 1 s
+          // EP0 timeout, and the text says so)
+          const std::string why = chip_state(r, cpu);
           if (retry) {
             std::fprintf(stderr, "stream: no first packet in %u ms, starting again%s\n", first_ms, why.c_str());
             st.start_retries++;
