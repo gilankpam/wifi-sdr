@@ -265,6 +265,28 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
     start();
 
     const double budget5 = static_cast<double>(period5) - guard5;
+    const double limit5 = budget5 + 5.0 * std::max(_c.late_ok_us, 0);
+    static_assert(3 * (kChunk + 24) / 500 == 98, "StreamCfg::late_ok_us: three chunks at the SuperSpeed wire's 500 bytes a us");
+    // For a fault's text, what led up to it: the chip's late / ship times and the host's time since the bank
+    // before, for the 12 banks before; the host's arrival times of the parts of the bank at fault.
+    struct Past { float late, ship, host; } past[12] = {};
+    auto t_bank = clk::now();
+    clk::time_point t_part[5];
+    int lapped = 0; // banks past the limit in a row (StreamCfg::lapped_ok)
+    const auto history = [&](uint32_t seq, int parts) {
+      std::string h = "; parts arrived after";
+      char one[64];
+      for (int k = 1; k <= parts && k < 5; k++) {
+        std::snprintf(one, sizeof one, " %.0f", std::chrono::duration<float, std::micro>(t_part[k] - t_part[k - 1]).count());
+        h += one;
+      }
+      h += " us; late/ship/host us of the banks before:";
+      for (uint32_t k = seq >= 12 ? seq - 12 : 0; k < seq; k++) {
+        std::snprintf(one, sizeof one, " %.0f/%.0f/%.0f", past[k % 12].late, past[k % 12].ship, past[k % 12].host);
+        h += one;
+      }
+      return h;
+    };
     for (uint32_t seq = 0;; seq++) {
       if (stop && *stop)
         break;
@@ -311,12 +333,23 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
           rd.release();
           continue;
         }
+        // The trailer where a data packet should be. MEASURED 2026-12-03 (a phone, 40 MS/s, the 7 looked at): only in a
+        // bank still being shipped after the ADC was back in it (26-91 us), the trailer 86-179 us after the last
+        // data packet that came, so the chip took its time over the chunk and nothing arrived. The stream itself is
+        // in step (the trailer's seq is checked below): the chunks that did not come are zeros, no restart.
+        if (part < 4 && d.len == static_cast<int>(24 + kTrailerPayload) && std::memcmp(d.data, trl_desc, 12) == 0) {
+          std::memset(bank.data() + chunk_off(part), 0, static_cast<size_t>(4 - part) * kChunk);
+          bi.missing = static_cast<uint8_t>(4 - part);
+          for (; part < 4; part++)
+            t_part[part] = clk::now();
+        }
         const bool trailer = part == 4;
         const uint8_t *want = trailer ? trl_desc : data_desc;
         const size_t want_len = 24 + (trailer ? kTrailerPayload : kChunk);
+        t_part[part] = clk::now();
         if (static_cast<size_t>(d.len) != want_len || std::memcmp(d.data, want, 12) != 0)
           throw std::runtime_error("framing: bank " + std::to_string(seq) + " part " + std::to_string(part) +
-                                   " len " + std::to_string(d.len) + " desc " + hex12(d.data));
+                                   " len " + std::to_string(d.len) + " desc " + hex12(d.data) + history(seq, part));
         if (!trailer) {
           std::memcpy(bank.data() + chunk_off(part), d.data + 24, kChunk);
         } else {
@@ -328,9 +361,22 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
           bi.late_us = static_cast<int32_t>(stamp[2] - stamp[1]) / 5.0;
           bi.ship_us = static_cast<int32_t>(stamp[3] - stamp[2]) / 5.0;
           bi.end_us = static_cast<int32_t>(stamp[3] - stamp[1]) / 5.0;
-          if (!_c.gapped && bi.end_us * 5 > budget5) // gapped: the LA is stopped while a bank ships
+          bi.late = !_c.gapped && bi.end_us * 5 > budget5;
+          if (_c.gapped || bi.end_us * 5 <= limit5) { // gapped: the LA is stopped while a bank ships
+            lapped = 0;
+          } else if (++lapped > _c.lapped_ok) {
+            char one[64];
+            std::snprintf(one, sizeof one, " (late %.1f ship %.1f)", bi.late_us, bi.ship_us);
             throw std::runtime_error("deadline: bank " + std::to_string(seq) + " ended " +
-                                     std::to_string(bi.end_us) + " us after due");
+                                     std::to_string(bi.end_us) + " us after due" + one + history(seq, part));
+          } else {
+            std::memset(bank.data(), 0, kBankBytes);
+            bi.missing = 4;
+          }
+          const auto t_now = clk::now();
+          past[seq % 12] = {static_cast<float>(bi.late_us), static_cast<float>(bi.ship_us),
+                            std::chrono::duration<float, std::micro>(t_now - t_bank).count()};
+          t_bank = t_now;
         }
         rd.release();
         part++;

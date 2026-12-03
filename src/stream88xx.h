@@ -6,7 +6,8 @@
 //
 // Integrity checks per bank:
 //   framing   every packet is the expected C2H descriptor + length, in order; trailer seq matches
-//   timing    the CPU's own stamps: shipping must end before the ADC re-enters the bank
+//   timing    the CPU's own stamps: shipping must end before the ADC re-enters the bank, or no more than
+//             StreamCfg::late_ok_us after it
 //   staleness live data: the descriptors and the last-sample sentinel the CPU wrote last revolution
 //             must have been overwritten by the ADC (if not, that part of the bank is old data);
 //             synthetic data: exact pattern match outside those windows
@@ -33,6 +34,25 @@ struct StreamCfg {
   int guard_us = 20;       // ship a bank this long after the ADC is due to finish it (< 0: test only)
   bool gapped = false;     // capture one bank, stop, ship, re-arm (banks not contiguous)
   unsigned pkt_timeout_ms = 200;
+  // A bank may end this long after period - guard without a fault. The bank itself is whole: the ADC re-enters
+  // it at its start and takes a period to cross it, the CPU is on the last chunk by then, and the first 128 bytes
+  // went to the trailer when shipping started. The price is in the bank two later (the same memory): while the
+  // chip still ships from a bank the ADC writes, half to two thirds of the ADC's samples are not written, so that
+  // bank keeps samples one revolution old over its first (end - (period - guard)) of time (MEASURED 2026-12-03,
+  // 8812BU at 40 MS/s on a phone's xHCI: stretches up to 1636 samples, against a 200 ms restart for each late
+  // bank). The bound is the late bank's own: only its start and end are stamped, so the worst case is the whole
+  // delay in the first chunk, which left at least three chunk times before the end, and a chunk (16 KiB) cannot
+  // leave faster than the SuperSpeed wire carries it, 32.7 us. 0: any bank past period - guard is a fault.
+  // Past 98 the late bank itself may carry samples out of their place (the ADC reached a chunk before it left);
+  // past a period the ADC has rewritten the whole bank and the stream is a revolution behind.
+  // (Stream8822b; Stream8822c keeps period - guard.)
+  int late_ok_us = 98;
+  // A bank later still is handed on as zeros (BankInfo::missing 4), up to this many in a row, then it is a fault as
+  // before. The chip ships by its clock (one bank a period, however late), so the count of banks stays true to
+  // the time and the stream is in step again once it has caught up (about 40 us a bank at 40 MS/s); what such banks
+  // carry is a later revolution with a seam in it. The limit is for a link that cannot carry the rate at all:
+  // it falls behind without end and has to be a fault (a restart, the caller's lower rate). 0: the first is a fault.
+  int lapped_ok = 0;
   // 8822B, continuous, la.igi >= 0: the stream follows this IGI while it runs, no restart (FINDINGS
   // "Gain changes while streaming"). Stream8822c ignores it.
   const std::atomic<int> *live_igi = nullptr;
@@ -46,6 +66,9 @@ struct BankInfo {
   double ship_us = 0;      // data packets, start to end
   double end_us = 0;       // end - due time; must stay below period - guard
   bool stale = false;      // live: a stale descriptor survived (bank not rewritten by the ADC)
+  bool late = false;       // ended after period - guard, within StreamCfg::late_ok_us (see there)
+  uint8_t missing = 0;     // chunks handed on as zeros: the last ones, whose data packets never came (the trailer
+                           // arrived in their place), or all 4 of a bank past StreamCfg::late_ok_us (lapped_ok)
   bool pattern_bad = false; // synthetic: payload differs from the fill pattern
   int igi = -1;            // fixed gain the bank was captured at, both paths (-1: chip AGC, or a live
                            // gain change may be part-way through the bank)

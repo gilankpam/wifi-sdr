@@ -344,6 +344,16 @@ void Receiver::worker() {
     }
     StreamCfg c;
     c.la.rate_sel = cur.rate_sel;
+    // 40 MS/s on the 8822B: a bank ships in 163 us of a 204.8 us period, and every us of guard is a us less
+    // before the ADC is back (StreamCfg::late_ok_us). MEASURED 2026-12-03 on a phone: guard 4 and 2 us, no stale
+    // bank in 3 min; with late banks let through, 4 us left a third to a half of the unwritten samples of 20 us.
+    // A bank up to a period late is handed on, not a fault: a stretch of samples out of place costs the picture
+    // less than the 200 ms of a restart (2 of 9 restarts on the phone were banks 104-115 us past the ADC's return).
+    if (!_caps.cu && cur.rate_sel == 1 && _caps.min_rate_sel <= 1) { // (continuous: the gapped rates keep 20)
+      c.guard_us = 4;
+      c.late_ok_us = 200;
+      c.lapped_ok = 250; // 51 ms of zeros at most: what a stall of about 10 ms takes to catch up
+    }
     // >= 20 MS/s needs ~13 ms of posted URBs; the 8812CU wants ~100 ms (FINDINGS §4)
     c.depth = cur.depth > 0 ? std::min(cur.depth, 1024) : _caps.cu || cur.rate_sel <= 2 ? 256 : 64;
     c.la.igi = cur.agc ? -1 : igi_for(cur.gain_db, _caps.cu);
@@ -396,6 +406,8 @@ void Receiver::worker() {
       {
         std::lock_guard<std::mutex> l(_m);
         _st.banks++;
+        _st.late_banks += bi.late;
+        _st.missing_packets += bi.missing;
         // A frequency change inside the same step needs no restart (set() leaves _cfg alone), so the
         // shift follows _set; after a hardware change (_cfg moved on) this run keeps its own frequency.
         meta.shift_hz = (step < 0 && _cfg == cfg ? _set.freq : cur.freq) - centre;
