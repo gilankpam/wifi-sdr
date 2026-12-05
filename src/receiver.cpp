@@ -15,6 +15,10 @@ namespace wsdr {
 
 using clk = std::chrono::steady_clock;
 
+double utc_now() {
+  return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
 const char *rx_state_name(RxState s) {
   switch (s) {
   case RxState::Closed: return "closed";
@@ -138,6 +142,7 @@ void Receiver::open(uint16_t pid, const RxSettings &initial, int bus, const std:
   _caps.cu = cu;
   _caps.superspeed = s->superspeed();
   _caps.chip = s->chip();
+  _caps.mac = s->mac();
   // USB 2 carries ~44 MB/s of C2H (5 MS/s); USB 3 carries 40 MS/s. The 8812CU and 8812EU are USB 2 only.
   _caps.min_rate_sel = s->superspeed() && !cu ? 1 : 4;
   // Both streamers can also capture one bank at any rate, stop, ship and re-arm (gapped mode; on the
@@ -237,7 +242,29 @@ RxStatus Receiver::status() const {
   return s;
 }
 
-void Receiver::sweep(const std::vector<double> &centres, double dwell_s, double gap_s) {
+int64_t SweepGrid::slot_at(double utc, double gap_s, double min_listen_s, double *start_utc) const {
+  if (utc < t0_utc) {
+    *start_utc = t0_utc;
+    return 0;
+  }
+  int64_t n = static_cast<int64_t>(std::floor((utc - t0_utc) / period_s));
+  const double end = t0_utc + static_cast<double>(n + 1) * period_s;
+  if (end - utc > gap_s + min_listen_s) {
+    *start_utc = utc;
+    return n;
+  }
+  *start_utc = end;
+  return n + 1;
+}
+
+// A grid step needs at least this much of its slot to listen (else it waits for the next slot).
+static constexpr double kGridMinListen = 0.05;
+
+void Receiver::sweep(const std::vector<double> &centres, double dwell_s, double gap_s, SweepGrid grid) {
+  if (gap_s < 0)
+    throw std::invalid_argument("sweep: the gap must be >= 0");
+  if (grid.period_s > 0 && grid.period_s <= gap_s + kGridMinListen)
+    throw std::invalid_argument("sweep grid: the period must be longer than the gap + 50 ms");
   {
     std::lock_guard<std::mutex> l(_m);
     if (centres.empty() && _sweep.empty())
@@ -245,6 +272,7 @@ void Receiver::sweep(const std::vector<double> &centres, double dwell_s, double 
     _sweep = centres;
     _dwell_s = dwell_s;
     _gap_s = gap_s;
+    _grid = grid.period_s > 0 ? grid : SweepGrid{};
     _sweep_step = 0;
     _sweep_pass = 0;
     _sweep_id++;
@@ -285,6 +313,9 @@ void Receiver::worker() {
   } done{this};
   uint64_t seq = 0;
   int consecutive_faults = 0;
+  // the last run ended a sweep step cleanly: the next step may drain for 2 ms (StreamCfg::drain_ms);
+  // after a start, a re-open, a fault or a settings change it drains the full 30
+  bool warm = false;
   unsigned short_depth = 0; // the last shortfall of posted transfers reported
   while (_active) {
     // Let a burst of setter calls settle before restarting.
@@ -306,10 +337,20 @@ void Receiver::worker() {
     int step = -1; // sweep step of this run
     uint32_t pass = 0, sweep_id = 0;
     double dwell_s = 0, gap_s = 0;
+    bool grid = false;
+    double slot_start = 0, slot_end = 0; // grid: when this step starts streaming, and stops listening (UTC)
     {
       std::lock_guard<std::mutex> l(_m);
       cur = _set;
       if (!_sweep.empty()) {
+        if (_grid.period_s > 0) {
+          grid = true;
+          const int64_t n = _grid.slot_at(utc_now(), _gap_s, kGridMinListen, &slot_start);
+          const auto len = static_cast<int64_t>(_sweep.size());
+          _sweep_step = static_cast<size_t>(n % len);
+          _sweep_pass = static_cast<uint32_t>(n / len);
+          slot_end = _grid.t0_utc + static_cast<double>(n + 1) * _grid.period_s - _gap_s;
+        }
         step = static_cast<int>(_sweep_step % _sweep.size());
         cur.freq = _sweep[step];
         pass = _sweep_pass;
@@ -331,7 +372,10 @@ void Receiver::worker() {
     try {
       if (ch != _hw_channel || width != _hw_width) {
         const Primary p = primary_for(ch, width);
-        _s->tune(p.channel, width, p.offset);
+        if (step >= 0 && !_caps.cu) // a sweep step on the 8822B: FastRetune where it applies
+          _s->hop(p.channel, width, p.offset);
+        else
+          _s->tune(p.channel, width, p.offset);
         _hw_channel = ch;
         _hw_width = width;
       }
@@ -349,11 +393,25 @@ void Receiver::worker() {
       std::this_thread::sleep_for(std::chrono::milliseconds(200));
       continue;
     }
+    if (grid) { // grid: tuned in the idle time before the slot; stream from its start
+      bool waited = true;
+      for (double left; (left = slot_start - utc_now()) > 0;) {
+        if (!_active || _restart) {
+          waited = false;
+          break;
+        }
+        std::this_thread::sleep_for(std::chrono::duration<double>(std::min(left, 0.005)));
+      }
+      if (!waited)
+        continue; // stopped or changed while waiting: take the slot again from the top
+    }
     StreamCfg c;
     c.clk_shift = clk_shift(width);
     c.la.rate_sel = cur.rate_sel - c.clk_shift;
     // >= 20 MS/s needs ~13 ms of posted URBs; the 8812CU wants ~100 ms (FINDINGS §4)
     c.depth = cur.depth > 0 ? std::min(cur.depth, 1024) : _caps.cu || cur.rate_sel <= 2 ? 256 : 64;
+    if (step >= 0 && warm) // a sweep step's restart after a clean one (8822B; StreamCfg::drain_ms)
+      c.drain_ms = 2;
     c.la.igi = cur.agc ? -1 : igi_for(cur.gain_db, _caps.cu);
     c.la.no_cca = !cur.agc;
     // 0 leaves devourer's DFIR (8822B: BW20 set; 8822C: per width)
@@ -387,7 +445,9 @@ void Receiver::worker() {
     bool clean_start = false;
     // A sweep step ends once dwell_s of samples has been delivered (gapped: of wall time, as its banks
     // are separate captures).
-    const double dwell_banks = std::ceil(dwell_s * fs / (Stream8822b::kBankBytes / 8.0));
+    const double bank_s = Stream8822b::kBankSamples / fs;
+    const double dwell_banks = std::ceil(dwell_s / bank_s);
+    CaptureClock cclock(bank_s, c.gapped);
     uint64_t run_banks = 0;
     clk::time_point run_t0{};
     bool step_done = false;
@@ -397,6 +457,13 @@ void Receiver::worker() {
         consecutive_faults = 0;
         std::lock_guard<std::mutex> l(_m);
         _st.error.clear();
+      }
+      meta.t_utc = cclock.stamp(utc_now(), bi.end_us, c.guard_us);
+      if (grid && meta.t_utc >= slot_end) { // captured after the step's slot: not this step's (a late start)
+        step_done = true;
+        std::lock_guard<std::mutex> l(_m);
+        _st.late_steps++;
+        return false;
       }
       meta.seq = seq++;
       meta.gain_db = bi.igi < 0 ? -1 : gain_of(bi.igi, _caps.cu);
@@ -411,8 +478,11 @@ void Receiver::worker() {
       if (step >= 0) {
         if (run_banks++ == 0)
           run_t0 = clk::now();
-        step_done = c.gapped ? clk::now() - run_t0 >= std::chrono::duration<double>(dwell_s)
-                             : static_cast<double>(run_banks) >= dwell_banks;
+        if (grid) // until the slot's listening time is over (the bank's last sample)
+          step_done = meta.t_utc + bank_s >= slot_end;
+        else
+          step_done = c.gapped ? clk::now() - run_t0 >= std::chrono::duration<double>(dwell_s)
+                               : static_cast<double>(run_banks) >= dwell_banks;
         if (step_done)
           return false; // next step
       }
@@ -424,6 +494,7 @@ void Receiver::worker() {
     } catch (const std::exception &e) {
       ss.error = e.what();
     }
+    warm = step_done && ss.error.empty() && !_restart;
     if (ss.depth && ss.depth < static_cast<unsigned>(c.depth) && ss.depth != short_depth) {
       short_depth = ss.depth;
       std::fprintf(stderr, "receiver: usbfs memory ran short, %u of %d bulk-IN transfers posted (usbcore.usbfs_memory_mb)\n",
@@ -432,12 +503,12 @@ void Receiver::worker() {
     {
       std::lock_guard<std::mutex> l(_m);
       _st.start_retries += ss.start_retries;
-      if (step_done && _sweep_id == sweep_id && !_sweep.empty() && ++_sweep_step >= _sweep.size()) {
+      if (step_done && !grid && _sweep_id == sweep_id && !_sweep.empty() && ++_sweep_step >= _sweep.size()) {
         _sweep_step = 0;
         _sweep_pass++;
       }
     }
-    if (step_done && gap_s > 0 && !_restart && _active)
+    if (step_done && !grid && gap_s > 0 && !_restart && _active) // (grid: the gap is before the slot's end)
       std::this_thread::sleep_for(std::chrono::duration<double>(gap_s));
     if (step_done || ss.error.empty() || _restart || !_active)
       continue; // next sweep step, settings change or stop

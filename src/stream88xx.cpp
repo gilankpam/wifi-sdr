@@ -223,7 +223,7 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
 
     rd.start();
     st.depth = static_cast<unsigned>(rd.depth());
-    rd.drain(30);
+    rd.drain(_c.drain_ms);
     cpu.start();
     // Now and then (~1 start in 30, issue #2) the CPU stalls at its first MAC-register access (the LA
     // arm) until the host itself reads the MAC block; a read of 0x0003 or 0x0080 does not release it.

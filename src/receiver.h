@@ -65,6 +65,7 @@ struct RxCaps {
   bool cu = false;          // Jaguar3 (RTL8822C / RTL8822E: path B elsewhere in the LA word), USB 2 rates only
   bool superspeed = false;
   std::string chip;
+  std::string mac;          // efuse MAC (Session::mac): the adapter's identity across ports and hosts; "" if unread
   int min_rate_sel = 5;     // fastest rate streamed continuously
   int gapped_min_rate_sel = 6; // fastest rate in gapped mode (8812BU: 0; 8812CU: 1); 6 = none
   int paths = 1;            // 2: path A and path B (both chips; the 8812BU via kDmaBothPaths8822b)
@@ -91,6 +92,65 @@ struct BankMeta {
   double gain_db = -1;   // fixed gain this bank was captured at, as the chip has it (gain_step steps); < 0:
                          // chip AGC, or a gain change was under way (the 8812BU applies a gain change while
                          // it streams: see Receiver::set)
+  // When the bank's first sample was captured (system clock, s since the Unix epoch: comparable between
+  // hosts as far as their clocks are synchronised, e.g. chrony). See CaptureClock.
+  double t_utc = 0;
+};
+
+// The system clock (s since the Unix epoch): what BankMeta::t_utc and SweepGrid are on.
+double utc_now();
+
+// BankMeta::t_utc of a run's banks. A bank's raw stamp is its host arrival time minus the chip's own
+// measure of how long after the bank was complete it finished shipping (BankInfo::end_us, from the
+// streamer's due time, which includes StreamCfg::guard_us), minus the bank's length. What is left in it is
+// the host's delay: USB completion, and any backlog of banks the host has not read yet (up to the posted
+// transfers, ~13 ms at 40 MS/s), which only ever makes a stamp late. In a continuous run the banks are
+// back to back, so bank k is stamped anchor + k * bank_s, the anchor being the least delayed bank's raw
+// stamp so far (allowed to rise 100 ppm a bank, for the chip's crystal running slow against the host's
+// clock). A stamp never goes back: while the anchor settles (a run's first banks may be read late, so
+// it drops), each is at least half a bank after the one before, so the stamps catch up within a few
+// banks. A gapped run's banks are separate captures: each keeps its raw stamp.
+class CaptureClock {
+public:
+  CaptureClock(double bank_s, bool gapped) : _bank_s(bank_s), _gapped(gapped) {}
+  // The next bank's capture time; arrival: utc_now() when it was read. end_us outside [0, 1 s]: untrusted, 0.
+  double stamp(double arrival, double end_us, double guard_us) {
+    const double raw = arrival - ((end_us >= 0 && end_us <= 1e6 ? end_us : 0) + std::max(guard_us, 0.0)) * 1e-6 - _bank_s;
+    if (_gapped)
+      return raw;
+    if (_k == 0)
+      _base = raw; // (the anchor is kept relative to it: a 100 ppm rise of a bank is ~20 ns, below what a
+                   // double holds at 1.7e9 s)
+    const double off = raw - _base - static_cast<double>(_k) * _bank_s;
+    _anchor = _k == 0 ? 0 : std::min(_anchor + _bank_s * 1e-4, off);
+    double t = _anchor + static_cast<double>(_k) * _bank_s;
+    if (_k++ > 0)
+      t = std::max(t, _prev + _bank_s / 2);
+    _prev = t;
+    return _base + t;
+  }
+
+private:
+  double _bank_s;
+  bool _gapped;
+  uint64_t _k = 0;
+  double _base = 0, _anchor = 0, _prev = 0; // (_prev: the last stamp, relative to _base)
+};
+
+// A sweep on a shared clock (Receiver::sweep): slot n of the grid is [t0_utc + n*period_s, + period_s)
+// on the system clock, and slot n is step n mod (centres) of pass n / (centres). Receivers given the same
+// grid change step together, on any host whose clock is synchronised (chrony), so pass p of all of them
+// covers the same seconds. pass is n / (centres) modulo 2^32 (a grid anchored at the epoch wraps it).
+// A system clock step moves the steps with it. period_s 0: no grid (each step lasts its dwell, then the next one starts).
+struct SweepGrid {
+  double t0_utc = 0;  // s since the Unix epoch: slot 0 starts here
+  double period_s = 0;
+  // A grid start that leaves time to hand it out: the second after next.
+  static double default_t0() { return std::floor(utc_now()) + 2; }
+  // Pure: the slot a step started at utc should take. Slot n is taken if enough of it is left to listen
+  // (more than gap_s + min_listen_s); else the next one, from its start. start_utc: when it starts (later
+  // than utc only when it is the next slot). Before t0_utc: slot 0.
+  int64_t slot_at(double utc, double gap_s, double min_listen_s, double *start_utc) const;
 };
 
 using BankSink = std::function<void(const uint8_t *bank, size_t bytes, const BankMeta &)>;
@@ -109,6 +169,9 @@ struct RxStatus {
   bool gapped = false;   // the current run is gapped (BankMeta::gapped)
   unsigned start_retries = 0; // stream starts repeated because the first packet never came (issue #2)
   uint64_t reopens = 0;  // in-place re-opens after restarts kept failing
+  // grid sweep steps whose first bank came after their slot had ended (restart slower than the slot's
+  // listening time): dropped, the next slot taken; a count that keeps rising means a period too short
+  uint64_t late_steps = 0;
   int step = -1;         // sweep step of the current run (-1: not sweeping)
   uint32_t pass = 0;     // its sweep pass
 };
@@ -143,9 +206,19 @@ public:
   // around; the other settings (rate, width, gain) stay those of set(). Every run is a new gen and its
   // banks carry step/pass. An empty list stops the sweep (the stream returns to settings().freq). A new
   // list starts again at step 0, pass 0. A set() that changes the hardware restarts the current step.
-  // gap_s: a pause with the chip idle between steps. Back-to-back runs stall the 8812BU's RX DMA more
-  // often (LOG 2026-11-22: 5 stalls in 5 min without a gap, 2 with 30 ms).
-  void sweep(const std::vector<double> &centres, double dwell_s, double gap_s = 0);
+  // On the 8812BU a step retunes with FastRetune where the width stays (Session::hop) and restarts with a
+  // 2 ms drain (StreamCfg::drain_ms): about 21 ms without listening per step at 40 MS/s instead of ~86
+  // (MEASURED, USB 3 on a good port, no gap: evidence/fast-retune/ on branch fast-retune-probe, PR #37).
+  // gap_s: a pause with the chip idle between steps, on top of that. Back-to-back runs stalled the
+  // 8812BU's RX DMA more often on one host port (LOG 2026-11-22: 5 stalls in 5 min without a gap, 2 with
+  // 30 ms; that port is a known bad one); on a good port 1000 steps without a gap ran without a fault.
+  // grid (period_s > 0): steps follow the shared clock instead of their dwell (dwell_s unused). A step is
+  // tuned during the idle time before its slot, starts streaming at the slot's start and stops gap_s
+  // before its end, so the gap stays; a step that cannot start in time (a fault, a settings change)
+  // takes the rest of its slot if more than gap_s + 50 ms are left, else waits for the next slot. Slots
+  // missed meanwhile are skipped: the step always follows the clock. Throws std::invalid_argument when
+  // period_s is not longer than gap_s + 50 ms.
+  void sweep(const std::vector<double> &centres, double dwell_s, double gap_s = 0, SweepGrid grid = {});
   bool sweeping() const;
 
   // Pure helpers (also used by tests and UIs).
@@ -222,6 +295,7 @@ private:
   int _hw_channel = 0, _hw_width = 20;
   std::vector<double> _sweep; // under _m: the sweep's centres (empty: none)
   double _dwell_s = 0, _gap_s = 0;
+  SweepGrid _grid;
   size_t _sweep_step = 0;
   uint32_t _sweep_pass = 0, _sweep_id = 0; // _sweep_id: bumped by every sweep() call
   BankSink _sink;

@@ -1,0 +1,52 @@
+CAP pass=0 mode=hop ch=36 floor_db=35.46
+CAP pass=0 mode=hop ch=52 floor_db=34.92
+CAP pass=0 mode=hop ch=100 floor_db=33.73
+CAP pass=0 mode=hop ch=149 floor_db=32.81
+CAP pass=0 mode=full ch=36 floor_db=35.39
+CAP pass=0 mode=full ch=52 floor_db=35.93
+CAP pass=0 mode=full ch=100 floor_db=32.52
+CAP pass=0 mode=full ch=149 floor_db=33.83
+CAP pass=1 mode=full ch=36 floor_db=35.77
+CAP pass=1 mode=full ch=52 floor_db=36.41
+CAP pass=1 mode=full ch=100 floor_db=32.80
+CAP pass=1 mode=full ch=149 floor_db=31.99
+CAP pass=1 mode=hop ch=36 floor_db=35.42
+CAP pass=1 mode=hop ch=52 floor_db=35.61
+CAP pass=1 mode=hop ch=100 floor_db=32.17
+CAP pass=1 mode=hop ch=149 floor_db=30.94
+CAP pass=2 mode=hop ch=36 floor_db=35.50
+CAP pass=2 mode=hop ch=52 floor_db=35.54
+CAP pass=2 mode=hop ch=100 floor_db=31.21
+CAP pass=2 mode=hop ch=149 floor_db=32.22
+CAP pass=2 mode=full ch=36 floor_db=35.14
+CAP pass=2 mode=full ch=52 floor_db=34.83
+CAP pass=2 mode=full ch=100 floor_db=31.65
+CAP pass=2 mode=full ch=149 floor_db=32.68
+CAP pass=3 mode=full ch=36 floor_db=35.52
+CAP pass=3 mode=full ch=52 floor_db=34.98
+CAP pass=3 mode=full ch=100 floor_db=30.14
+CAP pass=3 mode=full ch=149 floor_db=31.08
+CAP pass=3 mode=hop ch=36 floor_db=35.78
+CAP pass=3 mode=hop ch=52 floor_db=35.55
+CAP pass=3 mode=hop ch=100 floor_db=30.41
+CAP pass=3 mode=hop ch=149 floor_db=30.74
+CAP pass=4 mode=hop ch=36 floor_db=36.14
+CAP pass=4 mode=hop ch=52 floor_db=36.68
+CAP pass=4 mode=hop ch=100 floor_db=34.35
+CAP pass=4 mode=hop ch=149 floor_db=31.52
+CAP pass=4 mode=full ch=36 floor_db=37.03
+CAP pass=4 mode=full ch=52 floor_db=35.97
+CAP pass=4 mode=full ch=100 floor_db=33.00
+CAP pass=4 mode=full ch=149 floor_db=33.87
+CAP pass=5 mode=full ch=36 floor_db=36.01
+CAP pass=5 mode=full ch=52 floor_db=35.85
+CAP pass=5 mode=full ch=100 floor_db=33.47
+CAP pass=5 mode=full ch=149 floor_db=31.67
+CAP pass=5 mode=hop ch=36 floor_db=31.97
+CAP pass=5 mode=hop ch=52 floor_db=36.76
+CAP pass=5 mode=hop ch=100 floor_db=34.13
+CAP pass=5 mode=hop ch=149 floor_db=33.08
+DELTA ch=36 hop-full=-0.16 n=6/6
+DELTA ch=52 hop-full=-0.31 n=6/6
+DELTA ch=100 hop-full=+0.29 n=6/6
+DELTA ch=149 hop-full=-0.47 n=6/6

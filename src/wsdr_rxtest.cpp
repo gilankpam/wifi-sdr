@@ -6,11 +6,18 @@
 //   --gain-hop alternates the gain between --gain and DB every MS and prints, per stretch, the quietest
 //   bank's rms (path A, every 8th sample): on an 8812BU the level must follow with "restarts" at 0. At the
 //   end, per gain BankMeta::gain_db named (and -1: changing), the banks' rms on each path: min/median/p99/max.
+//   --grid-ms P (with --sweep): Receiver::sweep on a UTC grid of P ms (SweepGrid; --gap-ms G, default 0)
+//   instead of set() per dwell; the summary's "grid" says how late each step's first sample was after its
+//   slot started (min/median/max), the time without samples between one step's last sample and the next
+//   one's first (dead: tune, restart and the wait for the slot), and the share of the slots listened to. --t0 S: the grid's start
+//   (UTC s; default the second after next): two processes given the same one step together.
 //   --wide20: the 20 MHz channel below 20 MS/s instead of the narrowband widths (RxSettings::narrow).
 //   --dump FILE: path A of the first stream run as int16 I/Q pairs (up to --seconds, at most 60 s), for a PSD.
 //   --gapped allows rates the link cannot stream (RxSettings::allow_gapped), e.g. --rate 0 (80 MS/s).
 // Opens the adapter, streams, optionally retunes half-way, and prints status JSON once a second plus a
-// summary: banks, restarts, settings generations seen, sink time per bank (must stay tiny: it runs on
+// summary: banks, restarts, settings generations seen, the capture time stamps (BankMeta::t_utc: largest
+// error of consecutive continuous banks against one bank's length, and the largest age of a bank's last
+// sample at the sink: the host's delay), sink time per bank (must stay tiny: it runs on
 // the libusb event thread). --sweep retunes over [first, last] every dwell (the wsdr-studio Spectral Map
 // shape) and prints every stream restart with its error.
 #include <algorithm>
@@ -36,7 +43,8 @@ int main(int argc, char **argv) {
   RxSettings set;
   set.rate_sel = 5;
   double seconds = 10, retune = 0, sw0 = 0, sw1 = 0, swstep = 0;
-  int dwell_ms = 280;
+  int dwell_ms = 280, grid_ms = 0;
+  double grid_t0 = 0, gap_ms = 0;
   double hop_db = -1;
   int hop_ms = 0;
   int bus = -1;
@@ -67,6 +75,9 @@ int main(int argc, char **argv) {
       i++;
     }
     else if (k == "--dwell-ms") dwell_ms = std::atoi(v), i++;
+    else if (k == "--grid-ms") grid_ms = std::atoi(v), i++;
+    else if (k == "--t0") grid_t0 = std::strtod(v, nullptr), i++;
+    else if (k == "--gap-ms") gap_ms = std::strtod(v, nullptr), i++;
     else if (k == "--agc") set.agc = true;
     else if (k == "--gapped") set.allow_gapped = true;
     else if (k == "--wide20") set.narrow = false;
@@ -79,9 +90,21 @@ int main(int argc, char **argv) {
     std::fprintf(stderr, "--dwell-ms must be > 0\n");
     return 2;
   }
+  if (grid_ms && swstep <= 0) {
+    std::fprintf(stderr, "--grid-ms needs --sweep\n");
+    return 2;
+  }
+  if (gap_ms < 0 || (gap_ms > 0 && !grid_ms)) {
+    std::fprintf(stderr, "--gap-ms must be >= 0, and needs --grid-ms\n");
+    return 2;
+  }
+  if (grid_ms && grid_ms <= gap_ms + 50) {
+    std::fprintf(stderr, "--grid-ms must be > --gap-ms + 50\n");
+    return 2;
+  }
   if (!pid) {
     std::fprintf(stderr, "usage: wsdr_rxtest --pid 0xb812|0xc812|0xa81a [--freq HZ] [--rate 0..5] [--seconds N] [--gapped]\n"
-                         "                   [--depth URBS] [--retune HZ | --sweep FIRST:LAST:STEP [--dwell-ms MS]]\n");
+                         "                   [--depth URBS] [--retune HZ | --sweep FIRST:LAST:STEP [--dwell-ms MS | --grid-ms MS]]\n");
     return 2;
   }
   Receiver rx(std::make_shared<Logger>());
@@ -95,8 +118,8 @@ int main(int argc, char **argv) {
     return 3;
   }
   const RxCaps c = rx.caps();
-  std::printf("{\"ev\":\"open\",\"ok\":1,\"chip\":\"%s\",\"cu\":%d,\"superspeed\":%d,\"min_rate_sel\":%d,\"paths\":%d,"
-              "\"gain_max\":%.1f}\n", c.chip.c_str(), c.cu, c.superspeed, c.min_rate_sel, c.paths, c.gain_max);
+  std::printf("{\"ev\":\"open\",\"ok\":1,\"chip\":\"%s\",\"mac\":\"%s\",\"cu\":%d,\"superspeed\":%d,\"min_rate_sel\":%d,\"paths\":%d,"
+              "\"gain_max\":%.1f}\n", c.chip.c_str(), c.mac.c_str(), c.cu, c.superspeed, c.min_rate_sel, c.paths, c.gain_max);
   std::atomic<uint64_t> banks{0}, gens{0}, sink_ns{0}, sink_max_ns{0};
   std::atomic<uint32_t> last_gen{0};
   std::atomic<uint64_t> quiet{UINT64_MAX}; // smallest bank energy since the last gain change
@@ -108,6 +131,27 @@ int main(int argc, char **argv) {
   if (hop_ms)
     lvls.reserve(static_cast<size_t>(seconds * Receiver::rate_of(set.rate_sel) / 8192) + 1024);
   static uint8_t copy[65536];
+  constexpr double kBank = Stream8822b::kBankSamples;
+  // capture stamps (sink thread only until stop())
+  double stamp_prev = 0, stamp_err_max = 0, stamp_age_max = 0, stamp_utc_first = 0;
+  uint32_t stamp_gen = 0;
+  // --grid-ms: per step, the first sample's lateness after its slot's start and the time from its first
+  // sample to its last (sink thread only until stop()). A step is a (pass, step): a fault restart inside
+  // a slot does not start another.
+  std::vector<double> centres;
+  for (double f = sw0; swstep > 0 && f <= sw1 + 1; f += swstep)
+    centres.push_back(f);
+  const SweepGrid grid{grid_t0 > 0 ? grid_t0 : SweepGrid::default_t0(), grid_ms / 1e3};
+  std::vector<double> late, listened, dead;
+  late.reserve(static_cast<size_t>(grid_ms ? seconds * 1e3 / grid_ms : 0) + 16);
+  listened.reserve(late.capacity());
+  dead.reserve(late.capacity());
+  double step_first = 0, step_last = 0;
+  int64_t step_key = -1;
+  const auto end_step = [&] {
+    if (step_first > 0)
+      listened.push_back((step_last - step_first) / grid.period_s);
+  };
   std::vector<int16_t> iq; // --dump: the first run's path A (the sink thread fills it, until it is full)
   uint32_t dump_gen = 0;
   BankMeta dump_meta; // the dumped run's own centre and rate (a retune or sweep moves the receiver on)
@@ -130,6 +174,26 @@ int main(int argc, char **argv) {
       if (lvls.size() < lvls.capacity())
         lvls.push_back({m.gain_db, std::sqrt(e / 1024.0), std::sqrt(eb / 1024.0)});
     }
+    const double bank_s = kBank / m.fs;
+    if (!m.gapped && m.gen == stamp_gen && stamp_prev > 0)
+      stamp_err_max = std::max(stamp_err_max, std::abs(m.t_utc - stamp_prev - bank_s));
+    stamp_age_max = std::max(stamp_age_max, utc_now() - (m.t_utc + bank_s));
+    if (!stamp_utc_first)
+      stamp_utc_first = m.t_utc;
+    stamp_prev = m.t_utc;
+    if (grid_ms > 0 && m.step >= 0) {
+      const int64_t key = static_cast<int64_t>(m.pass) << 16 | m.step;
+      if (key != step_key) {
+        end_step();
+        if (step_last > 0)
+          dead.push_back(m.t_utc - step_last);
+        late.push_back(std::fmod(m.t_utc - grid.t0_utc, grid.period_s)); // after the start of the slot it is in
+        step_first = m.t_utc;
+        step_key = key;
+      }
+      step_last = m.t_utc + bank_s;
+    }
+    stamp_gen = m.gen;
     if (!dump.empty() && (dump_gen == 0 || dump_gen == m.gen) && iq.size() + n / 4 <= iq.capacity()) {
       if (dump_gen == 0)
         dump_meta = m;
@@ -152,16 +216,19 @@ int main(int argc, char **argv) {
   const auto t0 = clk::now();
   bool retuned = false;
   if (swstep > 0) {
+    // --grid-ms: the receiver steps itself on the grid; else a set() per dwell, as the Spectral Map does
+    if (grid_ms > 0)
+      rx.sweep(centres, 0, gap_ms / 1e3, grid);
     uint64_t steps = 0, restarts = 0;
     auto next = t0;
-    double f = sw0;
+    size_t k = 0;
     while (std::chrono::duration<double>(clk::now() - t0).count() < seconds) {
-      if (clk::now() >= next) {
+      if (!grid_ms && clk::now() >= next) {
         RxSettings s = rx.settings();
-        s.freq = f;
+        s.freq = centres[k];
         rx.set(s);
         steps++;
-        f = f + swstep > sw1 + 1 ? sw0 : f + swstep;
+        k = (k + 1) % centres.size();
         next = std::max(next + std::chrono::milliseconds(dwell_ms), clk::now()); // no catch-up burst
       }
       const RxStatus st = rx.status();
@@ -176,7 +243,8 @@ int main(int argc, char **argv) {
         break;
       std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
-    std::printf("{\"ev\":\"sweep\",\"steps\":%llu}\n", static_cast<unsigned long long>(steps));
+    if (!grid_ms)
+      std::printf("{\"ev\":\"sweep\",\"steps\":%llu}\n", static_cast<unsigned long long>(steps));
   }
   if (hop_ms) {
     const double base_db = set.gain_db;
@@ -226,6 +294,20 @@ int main(int argc, char **argv) {
                 iq.size() / 2, dump_meta.fs, dump_meta.centre_hz);
   }
   const RxStatus st = rx.status();
+  // percentile p of a sorted list
+  const auto pc = [](const std::vector<double> &v, double p) { return v.empty() ? 0 : v[(v.size() - 1) * p]; };
+  if (grid_ms > 0) { // (the last step may have been cut short by the stop: left out)
+    std::sort(late.begin(), late.end());
+    std::sort(dead.begin(), dead.end());
+    double sum = 0;
+    for (const double l : listened)
+      sum += l;
+    std::printf("{\"ev\":\"grid\",\"period_ms\":%d,\"steps\":%zu,\"late_min_ms\":%.2f,\"late_med_ms\":%.2f,"
+                "\"late_max_ms\":%.2f,\"dead_med_ms\":%.2f,\"dead_p95_ms\":%.2f,\"listened\":%.3f}\n",
+                grid_ms, late.size(), pc(late, 0) * 1e3, pc(late, .5) * 1e3, pc(late, 1) * 1e3, pc(dead, .5) * 1e3,
+                pc(dead, .95) * 1e3,
+                listened.empty() ? 0 : sum / listened.size());
+  }
   if (hop_ms) { // the banks of each gain must sit at its level on both paths; -1: a change was under way
     for (const double g : {set.gain_db, hop_db, -1.0}) {
       const double q = g < 0 ? -1 : Receiver::gain_of(Receiver::igi_for(g, c.cu), c.cu); // as BankMeta has it
@@ -235,16 +317,15 @@ int main(int argc, char **argv) {
           a.push_back(l.a), b.push_back(l.b);
       std::sort(a.begin(), a.end());
       std::sort(b.begin(), b.end());
-      const auto pc = [](const std::vector<double> &v, double p) { return v.empty() ? 0 : v[(v.size() - 1) * p]; };
       std::printf("{\"ev\":\"levels\",\"gain\":%.1f,\"banks\":%zu,\"a\":[%.1f,%.1f,%.1f,%.1f],\"b\":[%.1f,%.1f,%.1f,%.1f]}\n",
                   g, a.size(), pc(a, 0), pc(a, .5), pc(a, .99), pc(a, 1), pc(b, 0), pc(b, .5), pc(b, .99), pc(b, 1));
     }
   }
   std::printf("{\"ev\":\"rxtest\",\"banks\":%llu,\"msps\":%.2f,\"gens\":%llu,\"restarts\":%llu,\"sink_mean_us\":%.2f,"
-              "\"sink_max_us\":%.1f,\"state\":\"%s\",\"error\":\"%s\",\"last_fault\":\"%s\"}\n",
-              static_cast<unsigned long long>(banks.load()), banks * 8192.0 / el / 1e6,
+              "\"sink_max_us\":%.1f,\"stamp_err_max_us\":%.1f,\"stamp_age_max_us\":%.1f,\"t_utc_first\":%.6f,\"state\":\"%s\",\"error\":\"%s\",\"last_fault\":\"%s\"}\n",
+              static_cast<unsigned long long>(banks.load()), banks * kBank / el / 1e6,
               static_cast<unsigned long long>(gens.load()), static_cast<unsigned long long>(st.restarts),
-              banks ? sink_ns / 1e3 / banks : 0.0, sink_max_ns / 1e3, rx_state_name(st.state), st.error.c_str(), st.last_fault.c_str());
+              banks ? sink_ns / 1e3 / banks : 0.0, sink_max_ns / 1e3, stamp_err_max * 1e6, stamp_age_max * 1e6, stamp_utc_first, rx_state_name(st.state), st.error.c_str(), st.last_fault.c_str());
   rx.close();
   return st.state == RxState::Lost || st.state == RxState::Error ? 1 : 0;
 }

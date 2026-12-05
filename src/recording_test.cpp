@@ -205,6 +205,67 @@ void test_centre() {
   check("centre_of_primary inverts primary_for", ok);
 }
 
+void test_grid() {
+  const SweepGrid g{1000.0, 0.3};
+  double s = 0;
+  bool ok = g.slot_at(990.0, 0.03, 0.05, &s) == 0 && s == 1000.0;           // before t0: slot 0 at t0
+  ok = ok && g.slot_at(1000.0, 0.03, 0.05, &s) == 0 && s == 1000.0;         // on a boundary: now
+  ok = ok && g.slot_at(1000.1, 0.03, 0.05, &s) == 0 && s == 1000.1;         // 200 ms left: the rest of it
+  ok = ok && g.slot_at(1000.27, 0.03, 0.05, &s) == 1 && std::abs(s - 1000.3) < 1e-9; // a run that ended at its gap
+  ok = ok && g.slot_at(1000.23, 0.03, 0.05, &s) == 1 && std::abs(s - 1000.3) < 1e-9; // 70 ms left < 80: next
+  ok = ok && g.slot_at(1003.05, 0.03, 0.05, &s) == 10 && s == 1003.05;      // slots missed are skipped
+  check("SweepGrid::slot_at follows the clock", ok);
+  bool threw = false;
+  try {
+    Receiver r(nullptr);
+    r.sweep({5.18e9}, 0.15, 0.03, SweepGrid{0, 0.08});
+  } catch (const std::invalid_argument &) {
+    threw = true;
+  }
+  check("sweep refuses a grid period not longer than gap + 50 ms", threw);
+}
+
+// CaptureClock: a host backlog (banks read late, in a burst) does not move a continuous run's stamps;
+// a chip crystal slower than the host's clock is followed; a gapped run keeps each raw stamp.
+void test_capture_clock() {
+  // (t0 small: at 1.7e9 s a double holds 0.24 us, and the anchor would pick out the rounding)
+  const double bank = 8192 / 40e6, t0 = 1000, guard = 20, end_us = 30, lat = 150e-6;
+  // arrival of bank k (its capture began at cap): + bank + end_us + guard + the host's delay
+  const auto arrival = [&](double cap, double delay) { return cap + bank + (end_us + guard) * 1e-6 + delay; };
+  CaptureClock cc(bank, false);
+  double worst = 0;
+  for (int k = 0; k < 2000; k++) {
+    const double delay = lat + (k >= 500 && k < 560 ? (560 - k) * 200e-6 : 0); // a 12 ms backlog draining
+    worst = std::max(worst, std::abs(cc.stamp(arrival(t0 + k * bank, delay), end_us, guard) - (t0 + k * bank + lat)));
+  }
+  // (while it lasts the anchor may rise its 100 ppm: 1.2 us over its 60 banks, and comes back after it)
+  check("CaptureClock: a backlog does not move the stamps", worst < 1e-4 * 60 * bank + 1e-9, std::to_string(worst));
+  CaptureClock slow(bank, false); // the chip's banks are 50 ppm longer than nominal
+  worst = 0;
+  for (int k = 0; k < 20000; k++) {
+    const double cap = t0 + k * bank * (1 + 50e-6);
+    worst = std::max(worst, std::abs(slow.stamp(arrival(cap, lat), end_us, guard) - (cap + lat)));
+  }
+  check("CaptureClock: a slow chip crystal is followed", worst < 1e-9, std::to_string(worst)); // (it drifts 205 us otherwise)
+  // a run's first bank read 1 ms late (the host still busy after the start): no stamp goes back, and the
+  // stamps are on the true capture times again within a few banks
+  CaptureClock late(bank, false);
+  double prev = -1, last_err = 1;
+  bool back = false;
+  for (int k = 0; k < 40; k++) {
+    const double t = late.stamp(arrival(t0 + k * bank, lat + (k == 0 ? 1e-3 : 0)), end_us, guard);
+    back = back || t <= prev;
+    prev = t;
+    last_err = std::abs(t - (t0 + k * bank + lat));
+  }
+  check("CaptureClock: a late first bank never makes a stamp go back", !back);
+  check("CaptureClock: ... and the stamps catch up", last_err < 1e-6, std::to_string(last_err));
+  CaptureClock gapped(bank, true);
+  check("CaptureClock: gapped banks keep their own stamp",
+        std::abs(gapped.stamp(arrival(t0, 3e-3), end_us, guard) - (t0 + 3e-3)) < 1e-6 &&
+            std::abs(gapped.stamp(arrival(t0 + 1, lat), end_us, guard) - (t0 + 1 + lat)) < 1e-6);
+}
+
 } // namespace
 
 int main() {
@@ -219,6 +280,8 @@ int main() {
   test_files(dir, true);
   test_recorder(dir);
   test_centre();
+  test_grid();
+  test_capture_clock();
   std::error_code ec;
   fs::remove_all(dir, ec);
   return fails ? 1 : 0;
