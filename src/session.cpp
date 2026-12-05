@@ -14,8 +14,8 @@ static ChannelWidth_t width_of(int bw) {
   switch (bw) {
   case 40: return CHANNEL_WIDTH_40;
   case 80: return CHANNEL_WIDTH_80;
-  case 5: return CHANNEL_WIDTH_5;   // devourer's narrowband re-clock (8822B); was silently 20 MHz
-  case 6: return CHANNEL_WIDTH_10;  // (devourer's enum value for 10 MHz is 6)
+  case 5: return CHANNEL_WIDTH_5;   // devourer's narrowband re-clock (8822B only); was silently 20 MHz
+  case 10: return CHANNEL_WIDTH_10;
   default: return CHANNEL_WIDTH_20;
   }
 }

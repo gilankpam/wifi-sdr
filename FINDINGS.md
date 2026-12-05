@@ -515,6 +515,19 @@ One unit (T4U v3, 2357:0115), USB 3, CCA off, ch 130 / 40 MHz. Levels are the no
 - Open: the 8822C (its stream still restarts), gapped mode (restarts), steps over 6 dB under a signal.
 - `wsdr_probe stream --igi-hop N --hop-ms MS --hop-mode 0..7` is the experiment (7 = the method above).
 
+### Narrowband widths below 20 MS/s (8822B, 2026-12-05, `evidence/usb2-ideas/narrowband-*.txt`)
+- `Session` used to map every width but 40 and 80 to 20 MHz, so the 5 / 10 MHz widths were never on.
+  devourer's narrowband set divides the baseband and the LA clock: fs = 20 MHz >> rate_sel at 5 MHz, 40 MHz
+  >> rate_sel at 10 MHz (`latime`, notes/usb2-bandwidth-ideas.md §2). The width then is the anti-alias
+  filter: flat to +-2.4 / +-4.4 MHz, 17-20 dB down outside.
+- `Receiver` (8812BU, `RxSettings::narrow`, on by default) tunes a 10 MHz channel at 10 MS/s and a 5 MHz
+  one at 5 and 2.5 MS/s (LA rate_sel - 2 / - 1, `StreamCfg::clk_shift`). Measured against the 20 MHz
+  channel at the same rates: floor 4.8 dB lower at 2.5 and 5 MS/s, 2.4 dB at 10; passband flat to
+  +-0.4 dB; beside the ch-36 access points (centre 5165 MHz, 5 MS/s) their folded-in bursts 17-18 dB lower,
+  on them the same. Sweeps, 2.4 GHz and retunes between widths: 0 restarts. Same USB cost.
+- At 2.5 MS/s the 5 MHz band still folds twice; a clean 2.5 MHz needs 5 MS/s and a host decimator.
+  The 8822C has no narrowband path in devourer and keeps 20 MHz.
+
 ### Lossless packing of raw recordings (8822B, 2026-12-03, measured: `evidence/pk48.txt`)
 40 MS/s with both paths is 320 MB/s of LA words, 19 GB a minute: more than this host's 14 GB tmpfs.
 - **What the words carry:** bits [63:48] were zero in every word of a 3 s recording; each of the four

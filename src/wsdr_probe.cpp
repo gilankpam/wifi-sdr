@@ -1232,7 +1232,7 @@ int cmd_stream(Session &s, const Args &a) {
   if (!a.rate_given)
     c.la.rate_sel = 5;
   c.synthetic = a.synthetic;
-  c.clk_shift = a.open.bw == 5 ? 2 : a.open.bw == 6 ? 1 : 0; // --bw 5 / 6: LA clock 20 / 40 MHz >> rate
+  c.clk_shift = Receiver::clk_shift(a.open.bw); // --bw 5 / 10: LA clock 20 / 40 MHz >> rate
   // >= 20 MS/s needs the Receiver's depth: 256 URBs (5 a bank: ~51 banks, ~10.5 ms at 40 MS/s); 32
   // (~6 banks, ~1.3 ms) missed the deadline within 8-14 s of a 30-s run
   c.depth = std::clamp(a.depth > 16 ? a.depth : c.la.rate_sel <= 2 ? 256 : 32, 4, 512);

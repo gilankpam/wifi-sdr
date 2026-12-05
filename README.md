@@ -27,6 +27,10 @@ runs at 5 MS/s with zero faults, `evidence/phase6/`). Its board has no 2.4 GHz f
 there, but streams the ADC floor. Use it on 5 GHz.
 ² Same chip setting as on USB 3; the two-path measurements were made on USB 3.
 
+Below 20 MS/s the 8812BU tunes a 10 MHz channel (10 MS/s) or a 5 MHz one (5 and 2.5 MS/s): the channel
+width is the anti-alias filter, 4.8 dB lower floor than the 20 MHz channel folded down (FINDINGS
+"Narrowband widths"; `RxSettings::narrow = false` for the old 20 MHz channel).
+
 OEM-branded 8812BU: the **TP-Link Archer T3U Plus** (`2357:0138`), **Archer T4U v3** (`2357:0115`, tested in
 [kepyur](https://github.com/gilankpam/kepyur)) and **Archer T3U** (`2357:012d`, reported working in [#23](https://github.com/snokvist/wifi-sdr/issues/23): 2.5 MS/s on
 USB 2 and 40 MS/s continuous on USB 3, Intel Alder Lake xHCI) are RTL8812BUs under TP-Link's vendor id and work as the

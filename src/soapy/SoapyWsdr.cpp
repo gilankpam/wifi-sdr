@@ -19,7 +19,9 @@
 //                the whole +-20 MHz is real (bandwidth 40 MHz; setBandwidth <= 25 MHz forces the 20 MHz
 //                path). Below 40 MS/s the band is devourer's BW20 DFIR (bandwidth min(rate, 18.4 MHz);
 //                FINDINGS §4, notes/wide-tap.md); the 8812BU at 20 MS/s tunes a 40 MHz channel under
-//                it (no frozen-sample runs; 20 MHz at the ends of 5 GHz), as wsdr::Receiver does
+//                it (no frozen-sample runs; 20 MHz at the ends of 5 GHz), as wsdr::Receiver does. The
+//                8812BU below 20 MS/s tunes a 10 / 5 MHz channel (RxSettings::narrow): bandwidth
+//                min(rate, 8.8 / 4.8 MHz), the flat part of those filters (notes/usb2-bandwidth-ideas.md)
 //   8812CU       USB 2 only here: 2.5 / 5 MS/s, 20 MHz path.
 //   channels     two RX channels on both chips: 0 = path A, 1 = path B, from the same LA word (the
 //                8812BU streams LA dma_type 4 for that). B leads A, not compensated: ~146 ns on the
@@ -448,8 +450,11 @@ public:
   }
   double getBandwidth(const int, const size_t) const override {
     const RxSettings s = _rx.settings();
-    return Receiver::full_width(s, _caps.cu) ? Receiver::width_of(s, _caps.cu) * 1e6
-                                              : std::min(Receiver::rate_of(s.rate_sel), kAnalogBw);
+    const int w = Receiver::width_of(s, _caps.cu);
+    if (Receiver::full_width(s, _caps.cu))
+      return w * 1e6;
+    // the 5 / 10 MHz widths: flat to +-2.4 / +-4.4 MHz (measured)
+    return std::min(Receiver::rate_of(s.rate_sel), w == 5 ? 4.8e6 : w == 10 ? 8.8e6 : kAnalogBw);
   }
   std::vector<double> listBandwidths(const int dir, const size_t ch) const override {
     if (_rx.settings().rate_sel == 1)

@@ -91,12 +91,12 @@ feature):
 
 ## 2. The 5 / 10 MHz widths — works, and was never on
 
-`Session` mapped every width except 40 and 80 to 20 MHz, so `--bw 5` and `--bw 6` were plain 20 MHz (the
+`Session` mapped every width except 40 and 80 to 20 MHz, so `--bw 5` and `--bw 6` (now `--bw 10`) were plain 20 MHz (the
 "LA word rate is unchanged in the narrowband modes" result came from that; `r8ac` read `0xf00f0000` in all
 three). Fixed in `src/session.cpp` (two `case` lines). With devourer's narrowband re-clock really applied:
 
 - **LA word rate** (`wsdr_probe latime --bw B --rate R --d-us 2000`): `--bw 5`: 10002 words in 2000 µs at
-  rate 2 (5.0 MS/s), 2500 at rate 4 (1.25 MS/s). `--bw 6`: 20008 at rate 2 (10 MS/s), 5000 at rate 4
+  rate 2 (5.0 MS/s), 2500 at rate 4 (1.25 MS/s). `--bw 10`: 20008 at rate 2 (10 MS/s), 5000 at rate 4
   (2.5 MS/s). So **fs = 20 MHz >> rate at 5 MHz width and 40 MHz >> rate at 10 MHz width.**
   (`latime` still prints the 80 MHz formula.)
 - **Noise-floor shape** (`wsdr_probe tapscan --bw B --igi 0x24 --nocca --plan nb.plan`, then
@@ -106,13 +106,13 @@ three). Fixed in `src/session.cpp` (two `case` lines). With devourer's narrowban
   |---|---|---|
   | 20 MHz, rate 1 | 40 MS/s | flat to ±9 MHz, −20 dB outside |
   | 20 MHz, rate 4 | 5 MS/s | flat: the ±9 MHz band folded 4 times |
-  | 10 MHz (`--bw 6`), rate 1 | 20 MS/s | flat to ±4.4 MHz, −20 dB outside |
+  | 10 MHz (`--bw 10`), rate 1 | 20 MS/s | flat to ±4.4 MHz, −20 dB outside |
   | 5 MHz (`--bw 5`), rate 1 | 10 MS/s | flat to ±2.4 MHz, −17 dB outside |
   | 5 MHz, rate 2 | 5 MS/s | flat (−2 dB at the edges): the ±2.5 MHz band, sampled once |
 
   The floor rms falls from 35 (20 MHz) to 15–19 (5 MHz), i.e. about 6 dB, as a 4 times narrower band should.
 - **Streaming** (`narrowband-stream.txt`; `StreamCfg::clk_shift` added so the bank period follows the divided
-  clock): `stream --bw 5 --rate 3 --seconds 10` = 2.5 MS/s, 3052 banks, 0 stale. `--bw 6 --rate 4` =
+  clock): `stream --bw 5 --rate 3 --seconds 10` = 2.5 MS/s, 3052 banks, 0 stale. `--bw 10 --rate 4` =
   2.5 MS/s, 5 s, 0 stale. `--bw 5 --rate 2` = 5 MS/s: continuous fails on the deadline as at 20 MHz
   (1691.6 µs), gapped is clean.
 
