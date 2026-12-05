@@ -88,6 +88,8 @@ target_link_libraries(wsdr_txprobe wsdrcore)
 
 add_executable(wsdr_rxtest src/wsdr_rxtest.cpp)
 target_link_libraries(wsdr_rxtest wsdrcore iqdsp)
+add_executable(wsdr_hop src/wsdr_hop.cpp) # fast-retune-probe: sweep-step timing (FINDINGS)
+target_link_libraries(wsdr_hop wsdrcore Threads::Threads)
 add_executable(wsdr_usbmode src/wsdr_usbmode.cpp)
 target_link_libraries(wsdr_usbmode wsdrcore)
 

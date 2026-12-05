@@ -15,6 +15,7 @@
 #include <libusb.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -26,6 +27,12 @@
 
 namespace wsdr {
 
+// StreamCfg::marks: when each phase of Stream8822b::run ended.
+struct Marks {
+  using tp = std::chrono::steady_clock::time_point;
+  tp entered, loaded, configured, posted, armed, first_pkt; // start: CPU program loaded, LA + SRAM set, URBs posted, CPU armed
+  tp stopping, halted, cancelled, restored;                 // stop: loop left, CPU halted, URBs cancelled, registers restored
+};
 struct StreamCfg {
   LaRingCfg la;            // la.rate_sel picks the rate (80 MHz >> rate_sel; LaRingCfg default 2)
   bool synthetic = false;  // host-filled banks, LA left stopped: transport/framing self-test
@@ -42,7 +49,15 @@ struct StreamCfg {
   // fast-retune-probe, PR #37: 1000 steps at 40 MS/s with FastRetune and no gap, 0 faults, no stray or
   // stale banks). Stream8822c keeps 30.
   unsigned drain_ms = 30;
+  // Experiments only (fast-retune-probe, src/wsdr_hop.cpp); both off by default.
+  Marks *marks = nullptr;         // 8822B: timestamps of the start and stop phases
+  std::vector<uint32_t> tab_words; // 8822B: written after the live-gain table; while the stream runs register
+                                   // kTabWordsReg + 4 k reads word k (the "table read, write, read back" method
+                                   // for 32-bit writes)
 };
+
+constexpr uint16_t kTabWordsReg = 0x8900;
+constexpr size_t kTabWordsMax = (0x9000 - kTabWordsReg) / 4;
 
 struct BankInfo {
   uint32_t seq = 0;

@@ -1,0 +1,149 @@
+reference /tmp/claude-1000/s/346677377848/scratchpad/fr/mk40_full: narrow lines per channel (offset MHz: dB over the local median)
+  ch 38: +10.000: 18
+  ch 53: +15.000: 22
+  ch 103: +5.078: 12
+  ch 147: -15.000: 22, -8.335: 9
+
+== /tmp/claude-1000/s/346677377848/scratchpad/fr/mk40_full: mode full, 40 MS/s, dwell 733 banks, gap 30.0 ms
+  steps 60, faults 0, start retries 0, stale banks 0, stray packets 0, FastRetune used 0
+  same-band steps (59): median / p95, ms
+    dead              85.93    87.05
+    prev_tail          0.00     0.00
+    prev_halt          0.21     0.22
+    prev_cancel        9.87    10.31
+    prev_restore       1.14     1.15
+    prev_gap          30.43    30.75
+    tune               5.72     5.81
+    pre                0.01     0.02
+    load               2.06     2.09
+    cfg                2.19     2.23
+    post              33.68    34.51
+    arm                0.26     0.59
+    first_bank         0.39     0.41
+  landing, by lines the new channel has and the previous lacks (or the reverse): new / old / unclear, median margin new - old (dB); 3 banks with no such line
+    step bank  0: 50 / 1 / 8  of 59, margin +16.1
+    step bank  1: 48 / 0 / 11  of 59, margin +16.8
+    step bank  2: 51 / 1 / 7  of 59, margin +17.4
+  noise floor (median over bins of the 10th-percentile PSD, dB): this run / reference, delta
+    ch 38:   -8.71 /   -8.71  +0.00  (n 15, range -9.03..-8.48)
+    ch 53:   -8.10 /   -8.10  +0.00  (n 15, range -8.53..-7.61)
+    ch 103:   -7.99 /   -7.99  +0.00  (n 15, range -10.66..-6.45)
+    ch 147:  -12.64 /  -12.64  +0.00  (n 15, range -13.71..-12.21)
+
+== /tmp/claude-1000/s/346677377848/scratchpad/fr/mk40_fast: mode fast, 40 MS/s, dwell 733 banks, gap 30.0 ms
+  steps 60, faults 0, start retries 0, stale banks 0, stray packets 0, FastRetune used 59
+  same-band steps (59): median / p95, ms
+    dead              80.86    81.77
+    prev_tail          0.00     0.00
+    prev_halt          0.21     0.21
+    prev_cancel        9.91    10.35
+    prev_restore       1.14     1.15
+    prev_gap          30.48    30.72
+    tune               0.31     0.42
+    pre                0.00     0.01
+    load               2.08     2.14
+    cfg                2.19     2.27
+    post              33.75    34.79
+    arm                0.26     0.66
+    first_bank         0.39     0.40
+  landing, by lines the new channel has and the previous lacks (or the reverse): new / old / unclear, median margin new - old (dB); 3 banks with no such line
+    step bank  0: 51 / 1 / 7  of 59, margin +16.9
+    step bank  1: 51 / 0 / 8  of 59, margin +15.5
+    step bank  2: 49 / 0 / 10  of 59, margin +15.8
+  noise floor (median over bins of the 10th-percentile PSD, dB): this run / reference, delta
+    ch 38:   -8.78 /   -8.71  -0.07  (n 15, range -9.05..-5.89)
+    ch 53:   -8.17 /   -8.10  -0.07  (n 15, range -8.29..-7.78)
+    ch 103:   -8.28 /   -7.99  -0.29  (n 15, range -8.76..-7.38)
+    ch 147:  -12.64 /  -12.64  +0.00  (n 15, range -13.05..-11.99)
+
+== /tmp/claude-1000/s/346677377848/scratchpad/fr/mk40_fastd: mode fast, 40 MS/s, dwell 733 banks, gap 0.0 ms
+  steps 60, faults 0, start retries 0, stale banks 0, stray packets 0, FastRetune used 59
+  same-band steps (59): median / p95, ms
+    dead              20.94    21.78
+    prev_tail          0.00     0.00
+    prev_halt          0.21     0.22
+    prev_cancel        9.81    10.15
+    prev_restore       1.14     1.16
+    prev_gap           0.31     0.45
+    tune               0.28     0.31
+    pre                0.00     0.00
+    load               2.06     2.09
+    cfg                2.19     2.20
+    post               4.48     5.30
+    arm                0.23     0.26
+    first_bank         0.39     0.40
+  landing, by lines the new channel has and the previous lacks (or the reverse): new / old / unclear, median margin new - old (dB); 3 banks with no such line
+    step bank  0: 45 / 0 / 14  of 59, margin +17.0
+    step bank  1: 46 / 1 / 12  of 59, margin +14.8
+    step bank  2: 46 / 0 / 13  of 59, margin +15.4
+  noise floor (median over bins of the 10th-percentile PSD, dB): this run / reference, delta
+    ch 38:   -9.14 /   -8.71  -0.43  (n 15, range -9.39..-8.84)
+    ch 53:   -8.91 /   -8.10  -0.81  (n 15, range -9.00..-8.47)
+    ch 103:  -10.56 /   -7.99  -2.57  (n 15, range -10.71..-10.08)
+    ch 147:  -13.39 /  -12.64  -0.75  (n 15, range -13.60..-12.81)
+
+== /tmp/claude-1000/s/346677377848/scratchpad/fr/mk40_fastt: mode fast, 40 MS/s, dwell 733 banks, gap 0.0 ms
+  steps 60, faults 0, start retries 0, stale banks 0, stray packets 0, FastRetune used 59
+  same-band steps (59): median / p95, ms
+    dead              11.52    11.96
+    prev_tail          0.00     0.00
+    prev_halt          0.21     0.21
+    prev_cancel        2.38     2.55
+    prev_restore       1.13     1.14
+    prev_gap           0.10     0.15
+    tune               0.29     0.32
+    pre                0.00     0.00
+    load               2.06     2.10
+    cfg                2.19     2.20
+    post               2.69     2.93
+    arm                0.23     0.23
+    first_bank         0.39     0.39
+  landing, by lines the new channel has and the previous lacks (or the reverse): new / old / unclear, median margin new - old (dB); 3 banks with no such line
+    step bank  0: 52 / 2 / 5  of 59, margin +15.3
+    step bank  1: 52 / 1 / 6  of 59, margin +14.4
+    step bank  2: 50 / 1 / 8  of 59, margin +15.8
+  noise floor (median over bins of the 10th-percentile PSD, dB): this run / reference, delta
+    ch 38:   -8.61 /   -8.71  +0.10  (n 15, range -8.91..-7.29)
+    ch 53:   -7.99 /   -8.10  +0.11  (n 15, range -8.68..-7.46)
+    ch 103:   -8.12 /   -7.99  -0.13  (n 15, range -10.25..-5.29)
+    ch 147:  -12.27 /  -12.64  +0.37  (n 15, range -13.30..-11.35)
+
+== /tmp/claude-1000/s/346677377848/scratchpad/fr/mk40_live: mode live, 40 MS/s, dwell 733 banks, gap 30.0 ms
+  live: 60 hops, 45285 banks, stale 0, end_max 181.8 us (budget 184.8), write retries 0, error ''
+  hop register traffic: median 5.30 ms, p95 5.61, max 5.69; banks 9..27
+  landing, by lines the new channel has and the previous lacks (or the reverse): new / old / unclear, median margin new - old (dB); 0 banks with no such line
+    after hop  0: 53 / 0 / 6  of 59, margin +14.4
+    after hop  1: 48 / 1 / 10  of 59, margin +14.8
+    after hop  2: 52 / 1 / 6  of 59, margin +14.3
+    hop bank  0: 0 / 51 / 9  of 60, margin -13.4
+    hop bank  1: 0 / 49 / 11  of 60, margin -14.9
+    hop bank  2: 0 / 50 / 10  of 60, margin -15.0
+    hop bank  3: 1 / 51 / 8  of 60, margin -14.5
+    hop bank  4: 0 / 54 / 6  of 60, margin -14.3
+    hop bank  5: 1 / 50 / 9  of 60, margin -14.0
+    hop bank  6: 15 / 35 / 10  of 60, margin -7.8
+    hop bank  7: 15 / 35 / 10  of 60, margin -9.7
+    hop bank  8: 15 / 35 / 10  of 60, margin -10.0
+    hop bank  9: 14 / 18 / 13  of 45, margin -2.5
+    hop bank 10: 14 / 18 / 13  of 45, margin -3.5
+    hop bank 11: 15 / 23 / 7  of 45, margin -4.4
+    hop bank 12: 30 / 4 / 11  of 45, margin +10.7
+    hop bank 13: 37 / 1 / 7  of 45, margin +12.5
+    hop bank 14: 35 / 0 / 10  of 45, margin +13.6
+    hop bank 15: 34 / 0 / 11  of 45, margin +14.1
+    hop bank 16: 33 / 1 / 11  of 45, margin +14.1
+    hop bank 17: 35 / 2 / 8  of 45, margin +13.3
+    hop bank 18: 41 / 0 / 4  of 45, margin +13.3
+    hop bank 19: 34 / 0 / 11  of 45, margin +12.5
+    hop bank 20: 37 / 0 / 8  of 45, margin +13.0
+    hop bank 21: 34 / 0 / 11  of 45, margin +13.0
+    hop bank 22: 35 / 1 / 9  of 45, margin +12.1
+    hop bank 23: 34 / 0 / 11  of 45, margin +13.4
+    hop bank 24: 21 / 1 / 8  of 30, margin +11.7
+    hop bank 25: 21 / 1 / 8  of 30, margin +10.9
+    hop bank 26: 22 / 0 / 8  of 30, margin +11.8
+  noise floor (median over bins of the 10th-percentile PSD, dB): this run / reference, delta
+    ch 38:   -8.60 /   -8.71  +0.11  (n 15, range -9.13..-7.54)
+    ch 53:   -8.01 /   -8.10  +0.09  (n 15, range -8.75..-7.71)
+    ch 103:   -8.01 /   -7.99  -0.02  (n 15, range -10.45..-6.31)
+    ch 147:  -12.55 /  -12.64  +0.09  (n 15, range -13.27..-11.73)

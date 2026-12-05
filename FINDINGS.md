@@ -515,6 +515,61 @@ One unit (T4U v3, 2357:0115), USB 3, CCA off, ch 130 / 40 MHz. Levels are the no
 - Open: the 8822C (its stream still restarts), gapped mode (restarts), steps over 6 dB under a signal.
 - `wsdr_probe stream --igi-hop N --hop-ms MS --hop-mode 0..7` is the experiment (7 = the method above).
 
+### Sweep steps in milliseconds (8822B, USB 3, 2026-12-05, `evidence/fast-retune/`)
+One 8812BU on bus 8 (xHCI 67:00.4), fixed gain 30 dB, CCA off, 150 ms dwell, 40 MHz width (what the
+Receiver picks at 20 and 40 MS/s), 5 GHz steps 36 -> 52 -> 100 -> 149. Tool `wsdr_hop` (one sweep step
+per mode, timestamps inside `Stream8822b::run` via `StreamCfg::marks`), checker `tools/hop_check.py`.
+Dead time = delivery of a step's first bank - delivery of the previous step's last bank - one bank period.
+In use since #35: `Receiver::sweep` retunes a same-width step with FastRetune (`Session::hop`) and
+restarts with a 2 ms drain, the "FastRetune + 2 ms drain, no gap" row below. The live hop is not built.
+- **Where today's step goes** (`Receiver::sweep`: stop, `Session::tune`, restart, 30 ms gap; 40 MS/s,
+  199 steps, median ms): URB cancel (256) 10.0, register restore 1.1, gap 30.4, tune 5.7, CPU program
+  load 2.1, LA + SRAM setup 2.2, URB post + the 30 ms drain 33.7, arm 0.25, first bank (one period + ship)
+  0.4. **86.0 ms dead (p95 87.7)**; at 20 MS/s 91.8 (cancel 16.2). The tune is 7 % of it.
+- **devourer's firmware hop (H2C 0x1D) cannot apply:** `Cpu8822b::load` halts the CPU and overwrites
+  IMEM with our streamer, so nothing on the chip answers it.
+- **FastRetune between runs** (same band, same width): tune 0.31 ms instead of 5.7; dead 80.8 ms
+  (p95 82.2), 0 faults in 1000 steps at 40 MS/s, 86.6 at 20 MS/s (200 steps). Floor under the same air
+  (alternate passes, `mixed`): within 0.12 dB of the full tune on all four channels at both rates.
+- **The restart is the cost, not the tune.** A 2 ms drain instead of 30 and no gap: **21.2 ms (p95 22.7),
+  0 faults in 1000 steps** at 40 MS/s (27.1 at 20 MS/s); no stray or stale bank. With 64 transfers instead
+  of 256 as well: 11.5 ms, but 7 faults in 1000 steps at 40 MS/s (5 mid-dwell deadline misses of
+  200-700 us, 2 lost packets): 3.3 ms of posted URBs is too little there; 0 of 200 at 20 MS/s. (The gap
+  was against RX-DMA stalls on bus 6; this port has none, see "The RX-DMA stall".)
+- **The stream can stay up across a hop.** FastRetune's 8822B same-band writes are all 32-bit: 0x958
+  (AGC table index), 0x860 (CFO fc), 0x838 (CCA nibble, DFS at 20 MHz only), RF 0xBE path A (VCO band)
+  and RF 0x18 paths A and B through LSSI (0xC90 / 0xE90); RF 0xDF[18] at ch 144 only, the notch reset only
+  if armed, the CCK pair on 2.4 GHz. The full tune's own differences between channels are the same set
+  (`regs-per-channel-40mhz.json`; RF 0x61, 0x8a, 0xb2, 0xc6-0xd0, 0xf2 also differ but devourer never
+  writes them). `StreamCfg::tab_words` puts each channel's words (snapshotted from a full tune of it before
+  the stream starts) after the live-gain table, register 0x8900 + 4k: read the word, write it, read it back
+  (RF through the 0x2800 / 0x2c00 shadow). One transfer per bank at 40 MS/s, three at 20.
+  **1754 hops at 40 MS/s and 1260 at 20: no write needed a second try**, worst bank 181.8 us after due
+  (budget 184.8), 0 stale banks. One control read STALLed (`LIBUSB_ERROR_PIPE`, hop 414 of a 1000-hop
+  run, which ended there): a stall now restarts that write from its table read; none in the 1340 hops
+  run since.
+- **The gain must be re-latched.** Without more, the floor after a hop that changes the AGC table (0x958)
+  was off by up to 3.8 dB (36/52 -3.7, 100 +3.8) and stayed off. A plain rewrite of the IGI does
+  nothing; the full path's IGI toggle (igi - 2, then igi, both paths) fixes it: within 0.21 dB of
+  interleaved full tunes at 40 MS/s, 0.10 at 20 MS/s. This is the live replica's own need, not
+  devourer's: FastRetune itself, checked without a streamer, leaves the gain within capture noise from
+  2 ms after the hop (`evidence/fastretune-igi/`, from #35), so no devourer issue was filed.
+- **Live dead time** = the banks from the hop's first transfer to its last read-back: **5.2 ms median,
+  5.5 max at 40 MS/s** (12-27 banks: 4-6 writes plus the toggle), **3.5 / 3.7 ms at 20 MS/s**.
+  **Settle:** at 20 MS/s the two large downward hops (5515 -> 5285 and 5755 -> 5205 MHz) show neither
+  channel for 7 and 10 banks after the last read-back (2.9 / 4.1 ms), then the new one at once; upward
+  hops land at bank 0. At 40 MS/s every hop, 5735 -> 5190 included, lands at bank 0 (its RF18 write sits
+  further from the hop's end). So the worst live step is ~7.8 ms at 20 MS/s.
+- **Landing** (centres 38/53/103/147 and 41/103/57/151, whose offsets to the adapter's 40 MHz comb differ):
+  the first three banks of every step show the new channel's lines in every mode; banks matching the old
+  channel 0-2 of 59, as in the full-path reference itself (one-frame noise).
+- **Cross band** (6 <-> 36, 40 MS/s): FastRetune falls back to `set_channel_bw` (with #612's band
+  re-apply), so its tune is the full one: into 2.4 GHz 26 ms, into 5 GHz 5.8 ms; dead 106 / 86 ms, 37 / 17
+  with the trimmed restart; floors as the full path (0.11 dB). The IQK left from the bring-up band is the
+  same by construction. Live hops cannot cross bands (RFE pins, coex switch, band tables).
+- Open: what the downward settle waits for (a VCO-calibration done bit would let a hop end exactly);
+  a persistent reader (no URB cancel/post) and no CPU reload between steps (~6 ms more off the restart).
+
 ### Narrowband widths below 20 MS/s (8822B, 2026-12-05, `evidence/usb2-ideas/narrowband-*.txt`)
 - `Session` used to map every width but 40 and 80 to 20 MHz, so the 5 / 10 MHz widths were never on.
   devourer's narrowband set divides the baseband and the LA clock: fs = 20 MHz >> rate_sel at 5 MHz, 40 MHz
