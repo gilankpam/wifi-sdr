@@ -1,0 +1,12 @@
+# c2hbench --count 200 --bytes 16352
+{"ev":"c2h.bench","n":200,"issued":200,"verified":200,"stray":2,"timeouts":0,"magic":"0x0c2b0001","done":1,"error":0,"min_us":404,"p50_us":421,"p90_us":432,"p99_us":434,"max_us":443,"over_204us":200,"mean_us":424.8,"wall_ms":86.0,"mbps":38.05}
+{"ev":"irq","dwc2_irqs":47145}
+# c2hbench --count 1400 --bytes 16352
+{"ev":"c2h.bench","n":1400,"issued":1400,"verified":1400,"stray":0,"timeouts":0,"magic":"0x0c2b0001","done":1,"error":0,"min_us":396,"p50_us":420,"p90_us":432,"p99_us":432,"max_us":443,"over_204us":1400,"mean_us":424.7,"wall_ms":595.9,"mbps":38.42}
+{"ev":"irq","dwc2_irqs":52727}
+# c2hbench --count 200 --bytes 2024
+{"ev":"c2h.bench","n":200,"issued":200,"verified":200,"stray":1,"timeouts":0,"magic":"0x0c2b0001","done":1,"error":0,"min_us":48,"p50_us":81,"p90_us":88,"p99_us":91,"max_us":91,"over_204us":0,"mean_us":80.2,"wall_ms":16.9,"mbps":23.99}
+{"ev":"irq","dwc2_irqs":46398}
+# c2hbench --count 1400 --bytes 2024
+{"ev":"c2h.bench","n":1400,"issued":1400,"verified":1400,"stray":2,"timeouts":0,"magic":"0x0c2b0001","done":1,"error":0,"min_us":50,"p50_us":78,"p90_us":85,"p99_us":88,"max_us":94,"over_204us":0,"mean_us":78.0,"wall_ms":110.4,"mbps":25.66}
+{"ev":"irq","dwc2_irqs":47601}

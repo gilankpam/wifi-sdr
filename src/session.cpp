@@ -15,6 +15,8 @@ static ChannelWidth_t width_of(int bw) {
   switch (bw) {
   case 40: return CHANNEL_WIDTH_40;
   case 80: return CHANNEL_WIDTH_80;
+  case 5: return CHANNEL_WIDTH_5;   // devourer's narrowband re-clock; was silently 20 MHz
+  case 10: return CHANNEL_WIDTH_10;
   default: return CHANNEL_WIDTH_20;
   }
 }
@@ -24,6 +26,12 @@ static SelectedChannel selected(int channel, int bw, int offset) {
   return SelectedChannel{.Channel = static_cast<uint8_t>(channel),
                          .ChannelOffset = static_cast<uint8_t>(bw <= 20 ? 0 : offset),
                          .ChannelWidth = width_of(bw)};
+}
+
+// The 5 / 10 MHz widths divide the LA clock; only the 8822B streamer follows that (StreamCfg::clk_shift).
+static void check_width(bool j3, int bw) {
+  if (j3 && (bw == 5 || bw == 10))
+    throw std::invalid_argument("5 / 10 MHz widths: RTL8822B only");
 }
 
 Session::Session(Logger_t logger) : _log(std::move(logger)), _s(_log) {}
@@ -36,6 +44,8 @@ Session::~Session() {
 void Session::open(const OpenOpts &o) {
   if (!o.pid)
     throw std::invalid_argument("pid required");
+  _j3 = jaguar3_pid(o.pid);
+  check_width(_j3, o.bw);
   libusb_context *ctx = nullptr;
 #ifdef __ANDROID__
   // no bus scan (the app may only touch the device it was granted). Process-wide in libusb: fine in an
@@ -128,6 +138,7 @@ void Session::open(const OpenOpts &o) {
 }
 
 void Session::tune(int channel, int bw, int offset) {
+  check_width(_j3, bw);
   _bw = _offset = -1; // (until it has gone through)
   radio()->SetMonitorChannel(selected(channel, bw, offset)); // (devourer re-latches the 8822B's RF18 on a width change: OpenIPC/devourer#582)
   _bw = bw;

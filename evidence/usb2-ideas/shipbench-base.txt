@@ -1,0 +1,13 @@
+# first probe revision (flags --nreq N --gn N; later replaced by --plan BYTES:GN,...). tg/tp0/ttot = [min, median, max] us over 8 reps
+# wsdr_probe shipbench --pid 0xb812 --nreq 1 --gn 0
+{"ev":"session","chip":"RTL8822B","superspeed":0,"channel":36,"bw":20}
+{"ev":"shipbench","bytes":16352,"nreq":1,"gn":0,"dst":"0xb87b0000","nowait":0,"xfer":16384,"depth":16,"reps":8,"done":1,"tg_us":[0,0,1],"tp0_us":[396,420,431],"ttot_us":[396,420,432],"pkts_ok":8,"pkts_bad":0,"want":8,"xfers":8,"short":8,"gather_bad":-1,"gather_first_bad":-1}
+# wsdr_probe shipbench --pid 0xb812 --nreq 0 --gn 1024
+{"ev":"session","chip":"RTL8822B","superspeed":0,"channel":36,"bw":20}
+{"ev":"shipbench","bytes":16352,"nreq":0,"gn":1024,"dst":"0xb87b0000","nowait":0,"xfer":16384,"depth":16,"reps":8,"done":1,"tg_us":[262,263,264],"tp0_us":[2181038079,3093562984,3221291008],"ttot_us":[263,263,264],"pkts_ok":0,"pkts_bad":0,"want":0,"xfers":0,"short":0,"gather_bad":511,"gather_first_bad":1}
+# wsdr_probe shipbench --pid 0xb812 --nreq 1 --gn 1024
+{"ev":"session","chip":"RTL8822B","superspeed":0,"channel":36,"bw":20}
+{"ev":"shipbench","bytes":16352,"nreq":1,"gn":1024,"dst":"0xb87b0000","nowait":0,"xfer":16384,"depth":16,"reps":8,"done":1,"tg_us":[262,263,263],"tp0_us":[394,431,443],"ttot_us":[394,431,443],"pkts_ok":8,"pkts_bad":0,"want":8,"xfers":8,"short":8,"gather_bad":511,"gather_first_bad":1}
+# wsdr_probe shipbench --pid 0xb812 --nreq 4 --gn 0
+{"ev":"session","chip":"RTL8822B","superspeed":0,"channel":36,"bw":20}
+{"ev":"shipbench","bytes":16352,"nreq":4,"gn":0,"dst":"0xb87b0000","nowait":0,"xfer":16384,"depth":16,"reps":8,"done":1,"tg_us":[0,1,1],"tp0_us":[395,420,432],"ttot_us":[1668,1704,1705],"pkts_ok":32,"pkts_bad":0,"want":32,"xfers":32,"short":32,"gather_bad":-1,"gather_first_bad":-1}

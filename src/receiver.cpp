@@ -406,7 +406,8 @@ void Receiver::worker() {
         continue; // stopped or changed while waiting: take the slot again from the top
     }
     StreamCfg c;
-    c.la.rate_sel = cur.rate_sel;
+    c.clk_shift = clk_shift(width);
+    c.la.rate_sel = cur.rate_sel - c.clk_shift;
     // >= 20 MS/s needs ~13 ms of posted URBs; the 8812CU wants ~100 ms (FINDINGS §4)
     c.depth = cur.depth > 0 ? std::min(cur.depth, 1024) : _caps.cu || cur.rate_sel <= 2 ? 256 : 64;
     if (step >= 0 && warm) // a sweep step's restart after a clean one (8822B; StreamCfg::drain_ms)

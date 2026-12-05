@@ -1,0 +1,41 @@
+# uname
+Linux CardputerZero 6.18.39+rpt-rpi-v8 #1 SMP PREEMPT Debian 1:6.18.39-1+rpt1 (2026-07-29) aarch64 GNU/Linux
+# lsusb -t
+/:  Bus 001.Port 001: Dev 001, Class=root_hub, Driver=dwc2/1p, 480M
+    |__ Port 001: Dev 002, If 0, Class=Hub, Driver=hub/4p, 480M
+        |__ Port 001: Dev 003, If 0, Class=Vendor Specific Class, Driver=r8152, 480M
+        |__ Port 002: Dev 005, If 0, Class=Vendor Specific Class, Driver=[none], 480M
+# cpufreq
+governor ondemand cur 1000000 min 600000 max 1000000
+# /proc/interrupts dwc2 line, uptime
+ 51:   11503747   11503074   11503774   11503800 ARMCTRL-level  41 Edge      3f980000.usb, 3f980000.usb, dwc2_hsotg:usb1
+5134.91 16107.00
+# dwc2 params (debugfs, host side)
+dma_desc_enable               : 0
+host_rx_fifo_size             : 774
+host_nperio_tx_fifo_size      : 256
+max_transfer_size             : 65535
+max_packet_count              : 511
+host_channels                 : 8
+uframe_sched                  : 1
+host_dma                      : 1
+# dmesg usb/dwc2 (last)
+[ 4630.481318] usb 1-1.2: reset high-speed USB device number 5 using dwc2
+[ 4670.497486] usb 1-1.2: reset high-speed USB device number 5 using dwc2
+[ 4721.706576] usb 1-1.2: reset high-speed USB device number 5 using dwc2
+[ 4798.713915] usb 1-1.2: reset high-speed USB device number 5 using dwc2
+[ 4908.695669] usb 1-1.2: reset high-speed USB device number 5 using dwc2
+[ 4937.614089] usb 1-1.2: reset high-speed USB device number 5 using dwc2
+[ 4978.629490] usb 1-1.2: reset high-speed USB device number 5 using dwc2
+[ 5068.676678] usb 1-1.2: reset high-speed USB device number 5 using dwc2
+[ 5071.332890] usb 1-1.2: reset high-speed USB device number 5 using dwc2
+[ 5074.041110] usb 1-1.2: reset high-speed USB device number 5 using dwc2
+[ 5076.749303] usb 1-1.2: reset high-speed USB device number 5 using dwc2
+[ 5079.381516] usb 1-1.2: reset high-speed USB device number 5 using dwc2
+total 4200
+drwxrwxr-x  2 pi   pi       120 Dec  5 16:31 .
+drwxrwxrwt 12 root root     440 Dec  5 16:08 ..
+-rwxrwxr-x  1 pi   pi       305 Dec  5 16:08 irq.sh
+-rw-rw-r--  1 pi   pi        56 Dec  5 16:17 nb2.plan
+-rw-rw-r--  1 pi   pi       192 Dec  5 16:14 nb.plan
+-rwxrwxr-x  1 pi   pi   4284672 Dec  5 16:29 wsdr_probe
