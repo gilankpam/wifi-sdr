@@ -62,6 +62,7 @@ struct RxCaps {
   bool cu = false;          // Jaguar3 (RTL8822C / RTL8822E: path B elsewhere in the LA word), USB 2 rates only
   bool superspeed = false;
   std::string chip;
+  std::string mac;          // efuse MAC (Session::mac): the adapter's identity across ports and hosts; "" if unread
   int min_rate_sel = 5;     // fastest rate streamed continuously
   int gapped_min_rate_sel = 6; // fastest rate in gapped mode (8812BU: 0; 8812CU: 1); 6 = none
   int paths = 1;            // 2: path A and path B (both chips; the 8812BU via kDmaBothPaths8822b)
@@ -88,6 +89,12 @@ struct BankMeta {
   double gain_db = -1;   // fixed gain this bank was captured at, as the chip has it (gain_step steps); < 0:
                          // chip AGC, or a gain change was under way (the 8812BU applies a gain change while
                          // it streams: see Receiver::set)
+  // When the bank's first sample was captured, on two clocks read together: t_utc (system clock, s since
+  // the Unix epoch: comparable between hosts as far as their clocks are synchronised, e.g. chrony) and
+  // t_mono (steady clock, s: never jumps, for intervals on this host). Host arrival time minus the chip's
+  // own measure of how long after the bank was complete it finished shipping, minus the bank's length:
+  // what remains is the USB completion latency (well under 1 ms).
+  double t_utc = 0, t_mono = 0;
 };
 
 using BankSink = std::function<void(const uint8_t *bank, size_t bytes, const BankMeta &)>;

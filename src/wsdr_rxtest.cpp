@@ -8,7 +8,8 @@
 //   end, per gain BankMeta::gain_db named (and -1: changing), the banks' rms on each path: min/median/p99/max.
 //   --gapped allows rates the link cannot stream (RxSettings::allow_gapped), e.g. --rate 0 (80 MS/s).
 // Opens the adapter, streams, optionally retunes half-way, and prints status JSON once a second plus a
-// summary: banks, restarts, settings generations seen, sink time per bank (must stay tiny: it runs on
+// summary: banks, restarts, settings generations seen, the capture time stamps (BankMeta::t_mono: largest
+// error of consecutive continuous banks against one bank's length, largest age at the sink), sink time per bank (must stay tiny: it runs on
 // the libusb event thread). --sweep retunes over [first, last] every dwell (the wsdr-studio Spectral Map
 // shape) and prints every stream restart with its error.
 #include <algorithm>
@@ -90,8 +91,8 @@ int main(int argc, char **argv) {
     return 3;
   }
   const RxCaps c = rx.caps();
-  std::printf("{\"ev\":\"open\",\"ok\":1,\"chip\":\"%s\",\"cu\":%d,\"superspeed\":%d,\"min_rate_sel\":%d,\"paths\":%d,"
-              "\"gain_max\":%.1f}\n", c.chip.c_str(), c.cu, c.superspeed, c.min_rate_sel, c.paths, c.gain_max);
+  std::printf("{\"ev\":\"open\",\"ok\":1,\"chip\":\"%s\",\"mac\":\"%s\",\"cu\":%d,\"superspeed\":%d,\"min_rate_sel\":%d,\"paths\":%d,"
+              "\"gain_max\":%.1f}\n", c.chip.c_str(), c.mac.c_str(), c.cu, c.superspeed, c.min_rate_sel, c.paths, c.gain_max);
   std::atomic<uint64_t> banks{0}, gens{0}, sink_ns{0}, sink_max_ns{0};
   std::atomic<uint32_t> last_gen{0};
   std::atomic<uint64_t> quiet{UINT64_MAX}; // smallest bank energy since the last gain change
@@ -103,6 +104,9 @@ int main(int argc, char **argv) {
   if (hop_ms)
     lvls.reserve(static_cast<size_t>(seconds * Receiver::rate_of(set.rate_sel) / 8192) + 1024);
   static uint8_t copy[65536];
+  // capture stamps (sink thread only until stop())
+  double stamp_prev = 0, stamp_err_max = 0, stamp_age_max = 0, stamp_utc_first = 0;
+  uint32_t stamp_gen = 0;
   rx.start([&](const uint8_t *bank, size_t n, const BankMeta &m) {
     const auto t = clk::now();
     std::memcpy(copy, bank, n); // what a real consumer does: copy, nothing else
@@ -120,6 +124,13 @@ int main(int argc, char **argv) {
       if (lvls.size() < lvls.capacity())
         lvls.push_back({m.gain_db, std::sqrt(e / 1024.0), std::sqrt(eb / 1024.0)});
     }
+    if (!m.gapped && m.gen == stamp_gen && stamp_prev > 0)
+      stamp_err_max = std::max(stamp_err_max, std::abs(m.t_mono - stamp_prev - 8192 / m.fs));
+    stamp_age_max = std::max(stamp_age_max, std::chrono::duration<double>(t.time_since_epoch()).count() - m.t_mono);
+    if (!stamp_utc_first)
+      stamp_utc_first = m.t_utc;
+    stamp_prev = m.t_mono;
+    stamp_gen = m.gen;
     if (m.gen != last_gen.exchange(m.gen))
       gens++;
     banks++;
@@ -211,10 +222,10 @@ int main(int argc, char **argv) {
     }
   }
   std::printf("{\"ev\":\"rxtest\",\"banks\":%llu,\"msps\":%.2f,\"gens\":%llu,\"restarts\":%llu,\"sink_mean_us\":%.2f,"
-              "\"sink_max_us\":%.1f,\"state\":\"%s\",\"error\":\"%s\",\"last_fault\":\"%s\"}\n",
+              "\"sink_max_us\":%.1f,\"stamp_err_max_us\":%.1f,\"stamp_age_max_us\":%.1f,\"t_utc_first\":%.6f,\"state\":\"%s\",\"error\":\"%s\",\"last_fault\":\"%s\"}\n",
               static_cast<unsigned long long>(banks.load()), banks * 8192.0 / el / 1e6,
               static_cast<unsigned long long>(gens.load()), static_cast<unsigned long long>(st.restarts),
-              banks ? sink_ns / 1e3 / banks : 0.0, sink_max_ns / 1e3, rx_state_name(st.state), st.error.c_str(), st.last_fault.c_str());
+              banks ? sink_ns / 1e3 / banks : 0.0, sink_max_ns / 1e3, stamp_err_max * 1e6, stamp_age_max * 1e6, stamp_utc_first, rx_state_name(st.state), st.error.c_str(), st.last_fault.c_str());
   rx.close();
   return st.state == RxState::Lost || st.state == RxState::Error ? 1 : 0;
 }

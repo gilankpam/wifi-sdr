@@ -86,6 +86,9 @@ public:
   Reg &reg() { return *_reg; }
   bool superspeed() const { return _ss; }
   std::string chip() const { return _chip; }
+  // The adapter's permanent MAC from its efuse ("aa:bb:cc:dd:ee:ff"), read once at open: an identity that
+  // stays with the dongle whatever port or host it is plugged into. Empty if devourer could not read it.
+  std::string mac() const { return _mac; }
   // Retune via devourer (full SetMonitorChannel path). channel: the primary; offset as OpenOpts::offset.
   void tune(int channel, int bw = 20, int offset = 1);
 
@@ -95,6 +98,7 @@ private:
   std::unique_ptr<Reg> _reg;
   bool _ss = false;
   std::string _chip;
+  std::string _mac;
 };
 
 } // namespace wsdr

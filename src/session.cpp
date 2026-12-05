@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include "session.h"
 
+#include <cstdio>
 #include <stdexcept>
 
 #include "UsbOpen.h"
@@ -112,6 +113,15 @@ void Session::open(const OpenOpts &o) {
   _s.adopt_device(std::move(dev));
   _chip = radio()->GetAdapterCaps().chip_name;
   radio()->InitWrite(selected(o.channel, o.bw, o.offset));
+  // Before any streamer runs (host register traffic is only safe then). The 8822C reads it with an efuse
+  // walk; devourer folds a failed walk into false.
+  uint8_t m[6];
+  _mac.clear();
+  if (radio()->GetPermanentMacAddress(m)) {
+    char t[18];
+    std::snprintf(t, sizeof t, "%02x:%02x:%02x:%02x:%02x:%02x", m[0], m[1], m[2], m[3], m[4], m[5]);
+    _mac = t;
+  }
   _reg = std::make_unique<Reg>(h, _ss);
 }
 

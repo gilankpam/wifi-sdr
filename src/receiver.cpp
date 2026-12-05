@@ -15,6 +15,16 @@ namespace wsdr {
 
 using clk = std::chrono::steady_clock;
 
+// BankMeta::t_utc / t_mono of a bank delivered now. end_us: the chip's time from the bank being complete
+// to its last packet (BankInfo::end_us; a value outside [0, 1 s] is not trusted and counts as 0).
+static void stamp_capture(BankMeta &m, const BankInfo &bi, double bank_s) {
+  const double utc = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+  const double mono = std::chrono::duration<double>(clk::now().time_since_epoch()).count();
+  const double back = (bi.end_us >= 0 && bi.end_us <= 1e6 ? bi.end_us * 1e-6 : 0) + bank_s;
+  m.t_utc = utc - back;
+  m.t_mono = mono - back;
+}
+
 const char *rx_state_name(RxState s) {
   switch (s) {
   case RxState::Closed: return "closed";
@@ -138,6 +148,7 @@ void Receiver::open(uint16_t pid, const RxSettings &initial, int bus, const std:
   _caps.cu = cu;
   _caps.superspeed = s->superspeed();
   _caps.chip = s->chip();
+  _caps.mac = s->mac();
   // USB 2 carries ~44 MB/s of C2H (5 MS/s); USB 3 carries 40 MS/s. The 8812CU and 8812EU are USB 2 only.
   _caps.min_rate_sel = s->superspeed() && !cu ? 1 : 4;
   // Both streamers can also capture one bank at any rate, stop, ship and re-arm (gapped mode; on the
@@ -398,6 +409,7 @@ void Receiver::worker() {
         _st.error.clear();
       }
       meta.seq = seq++;
+      stamp_capture(meta, bi, Stream8822b::kBankSamples / fs);
       meta.gain_db = bi.igi < 0 ? -1 : gain_of(bi.igi, _caps.cu);
       {
         std::lock_guard<std::mutex> l(_m);
