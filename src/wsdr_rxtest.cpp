@@ -7,7 +7,7 @@
 //   bank's rms (path A, every 8th sample): on an 8812BU the level must follow with "restarts" at 0. At the
 //   end, per gain BankMeta::gain_db named (and -1: changing), the banks' rms on each path: min/median/p99/max.
 //   --wide20: the 20 MHz channel below 20 MS/s instead of the narrowband widths (RxSettings::narrow).
-//   --dump FILE: path A of the first stream run as int16 I/Q pairs (up to --seconds of it), for a PSD.
+//   --dump FILE: path A of the first stream run as int16 I/Q pairs (up to --seconds, at most 60 s), for a PSD.
 //   --gapped allows rates the link cannot stream (RxSettings::allow_gapped), e.g. --rate 0 (80 MS/s).
 // Opens the adapter, streams, optionally retunes half-way, and prints status JSON once a second plus a
 // summary: banks, restarts, settings generations seen, sink time per bank (must stay tiny: it runs on
@@ -110,8 +110,9 @@ int main(int argc, char **argv) {
   static uint8_t copy[65536];
   std::vector<int16_t> iq; // --dump: the first run's path A (the sink thread fills it, until it is full)
   uint32_t dump_gen = 0;
-  if (!dump.empty())
-    iq.reserve(static_cast<size_t>(seconds * Receiver::rate_of(set.rate_sel)) * 2);
+  BankMeta dump_meta; // the dumped run's own centre and rate (a retune or sweep moves the receiver on)
+  if (!dump.empty()) // (at most 60 s of it)
+    iq.reserve(static_cast<size_t>(std::min(seconds, 60.0) * Receiver::rate_of(set.rate_sel)) * 2);
   rx.start([&](const uint8_t *bank, size_t n, const BankMeta &m) {
     const auto t = clk::now();
     std::memcpy(copy, bank, n); // what a real consumer does: copy, nothing else
@@ -130,6 +131,8 @@ int main(int argc, char **argv) {
         lvls.push_back({m.gain_db, std::sqrt(e / 1024.0), std::sqrt(eb / 1024.0)});
     }
     if (!dump.empty() && (dump_gen == 0 || dump_gen == m.gen) && iq.size() + n / 4 <= iq.capacity()) {
+      if (dump_gen == 0)
+        dump_meta = m;
       dump_gen = m.gen;
       for (size_t i = 0; i < n; i += 8) {
         uint64_t w;
@@ -219,9 +222,8 @@ int main(int argc, char **argv) {
       std::fprintf(stderr, "cannot write %s\n", dump.c_str());
     if (f)
       std::fclose(f);
-    const RxStatus st = rx.status();
-    std::printf("{\"ev\":\"dump\",\"file\":\"%s\",\"samples\":%zu,\"fs\":%.0f,\"centre\":%.0f,\"width\":%d}\n",
-                dump.c_str(), iq.size() / 2, st.fs, st.centre_hz, st.width);
+    std::printf("{\"ev\":\"dump\",\"file\":\"%s\",\"samples\":%zu,\"fs\":%.0f,\"centre\":%.0f}\n", dump.c_str(),
+                iq.size() / 2, dump_meta.fs, dump_meta.centre_hz);
   }
   const RxStatus st = rx.status();
   if (hop_ms) { // the banks of each gain must sit at its level on both paths; -1: a change was under way

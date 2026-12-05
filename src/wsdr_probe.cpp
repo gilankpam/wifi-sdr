@@ -336,7 +336,8 @@ int cmd_snap(Session &s, const Args &a) {
       std::printf("{\"ev\":\"snap\",\"k\":%d,\"done\":%d,\"r7c0\":\"0x%08x\",\"wrap\":%d,\"samples\":%zu,\"read_ms\":%.1f}\n",
                   k, si.done ? 1 : 0, si.r7c0, si.wrap ? 1 : 0, si.samples, si.read_ms);
       if (!a.dump.empty() && si.samples) {
-        uint8_t hdr[32] = {'D', 'V', 'L', 'A', 1, 1, 3, static_cast<uint8_t>(a.la.rate_sel),
+        // (the rate byte is fs = 80 MHz >> it: the narrowband widths divide the LA clock further)
+        uint8_t hdr[32] = {'D', 'V', 'L', 'A', 1, 1, 3, static_cast<uint8_t>(a.la.rate_sel + Receiver::clk_shift(a.open.bw)),
                            static_cast<uint8_t>(a.la.dma_type), static_cast<uint8_t>(si.wrap)};
         const uint32_t n32 = static_cast<uint32_t>(si.samples);
         std::memcpy(hdr + 12, &n32, 4);
@@ -802,12 +803,16 @@ int cmd_shipbench(Session &s, const Args &a) {
       while (acc.size() >= 24) {
         const Step &st = *pk[(ok + bad) % pk.size()];
         const size_t len = 24 + (acc[0] | ((acc[1] & 0x3F) << 8));
-        if (!(acc[11] & 0x10) || len != 24 + st.bytes) { // not ours (a MAC RX frame with --rx-on): drop the transfer
+        if (!(acc[11] & 0x10) || len != 24 + st.bytes) { // not ours (a MAC RX frame with --rx-on): skip that frame
+          // its own length: descriptor + driver info (8-byte units in [19:16]) + packet
+          const size_t flen = 24 + static_cast<size_t>(acc[2] & 0x0F) * 8 + (acc[0] | ((acc[1] & 0x3F) << 8));
           if (strays++ < 4)
             std::fprintf(stderr, "shipbench: stray %zu B after %u packets: %02x %02x %02x %02x .. %02x\n", acc.size(),
                          ok + bad, acc[0], acc[1], acc[2], acc[3], acc[11]);
-          acc.clear();
-          break;
+          if (acc.size() < flen)
+            break; // (the rest of it is in the next transfer)
+          acc.erase(acc.begin(), acc.begin() + static_cast<long>(flen));
+          continue;
         }
         if (acc.size() < len)
           break;
@@ -837,7 +842,7 @@ int cmd_shipbench(Session &s, const Args &a) {
     cpu.dmem_read(0x1000 + 0x40, rec, sizeof rec);
     uint32_t agg[4] = {}; // max, sum, limit, reps over the limit: kept by the chip over all reps
     cpu.dmem_read(0x1000 + 0x2C, agg, sizeof agg);
-    tot.resize(std::clamp(done, 1u, 16u));
+    tot.resize(std::min(done, 16u)); // (none done: no timing to show)
     std::sort(tot.begin(), tot.end());
     int gbad = -1, gfirst = -1;
     // --src in bank 0 (the bank the packets come from): checked against bank 0's own content
@@ -917,7 +922,7 @@ int cmd_latime(Session &s, const Args &a) {
     cpu.halt();
     const uint32_t fin = (r7c0 & 0x7FFF0000u) >> 16;
     const int wrap = static_cast<int>(r7c0 >> 31);
-    const double fs = 80e6 / (1u << a.la.rate_sel);
+    const double fs = 80e6 / (1u << (a.la.rate_sel + Receiver::clk_shift(a.open.bw)));
     const int64_t pos = static_cast<int64_t>(fin) - 0x4000;
     const double elapsed = static_cast<double>(st[3] - st[2]); // us, arm -> after trigger
     const double expect = elapsed * fs / 1e6;
@@ -1251,7 +1256,7 @@ int cmd_stream(Session &s, const Args &a) {
   Stream8822b st(s, c);
   if (!(a.seconds > 0) || (!a.gapped && !(a.seconds < 1e6)))
     throw std::runtime_error("--seconds must be > 0 (and finite unless --gapped)");
-  if (!a.gapped && c.la.rate_sel == 0)
+  if (!a.gapped && c.la.rate_sel + c.clk_shift == 0)
     throw std::runtime_error("80 MS/s (--rate 0) cannot stream: add --gapped");
   const uint64_t want = a.gapped ? UINT64_MAX : static_cast<uint64_t>(a.seconds * st.fs() / Stream8822b::kBankSamples + 0.5);
   const auto t_start = std::chrono::steady_clock::now();
@@ -1549,13 +1554,13 @@ int main(int argc, char **argv) {
     return cmd_c2hbench(s, a);
   if (a.cmd == "latime")
     return cmd_latime(s, a);
-  if (a.cmd == "packbench")
-    return cmd_packbench(s, a);
-  if (a.cmd == "shipbench")
-    return cmd_shipbench(s, a);
   if (a.cmd == "regs")
     return cmd_regs(s, a);
   try {
+    if (a.cmd == "packbench")
+      return cmd_packbench(s, a);
+    if (a.cmd == "shipbench")
+      return cmd_shipbench(s, a);
     if (a.cmd == "stream")
       return cmd_stream(s, a);
     if (a.cmd == "stallfix")

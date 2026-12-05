@@ -446,10 +446,15 @@ public:
     return v;
   }
   void setBandwidth(const int, const size_t, const double bw) override {
-    update([&](RxSettings &s) { s.wide = bw <= 0 || bw > 25e6; });
+    // > 25 MHz: the 40 MHz channel at 40 MS/s; > 10 MHz below 20 MS/s: the 20 MHz channel, folded down
+    update([&](RxSettings &s) {
+      s.wide = bw <= 0 || bw > 25e6;
+      if (s.rate_sel > 2) // (the width the client picks for this rate)
+        s.narrow = bw <= 0 || bw <= 10e6;
+    });
   }
-  double getBandwidth(const int, const size_t) const override {
-    const RxSettings s = _rx.settings();
+  double getBandwidth(const int, const size_t) const override { return bandwidth_of(_rx.settings()); }
+  double bandwidth_of(const RxSettings &s) const {
     const int w = Receiver::width_of(s, _caps.cu);
     if (Receiver::full_width(s, _caps.cu))
       return w * 1e6;
@@ -457,8 +462,16 @@ public:
     return std::min(Receiver::rate_of(s.rate_sel), w == 5 ? 4.8e6 : w == 10 ? 8.8e6 : kAnalogBw);
   }
   std::vector<double> listBandwidths(const int dir, const size_t ch) const override {
-    if (_rx.settings().rate_sel == 1)
+    const RxSettings s = _rx.settings();
+    if (s.rate_sel == 1)
       return {kAnalogBw, 40e6};
+    if (s.rate_sel > 2 && !_caps.cu) { // the narrow width's band, or the 20 MHz channel's
+      RxSettings n = s, w = s;
+      n.narrow = true;
+      w.narrow = false;
+      const double bn = bandwidth_of(n), bw = bandwidth_of(w);
+      return bn == bw ? std::vector<double>{bn} : std::vector<double>{bn, bw}; // (2.5 MS/s: the rate either way)
+    }
     return {getBandwidth(dir, ch)};
   }
 

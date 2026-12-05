@@ -95,6 +95,7 @@ private:
   std::unique_ptr<Reg> _reg;
   bool _ss = false;
   std::string _chip;
+  bool _j3 = false; // 8822C / 8822E: no narrowband widths (Stream8822c keeps the full LA clock)
 };
 
 } // namespace wsdr
