@@ -16,7 +16,7 @@ The evidence is under [`evidence/`](evidence/), and the details are in [FINDINGS
 
 | Adapter | Chip | Link | Continuous IQ | Gapped (spectrum only) | Paths |
 |---|---|---|---|---|---|
-| RTL8812BU `0bda:b812` | RTL8822B (Jaguar2) | USB 2 | 2.5, 5 MS/s | up to 80 MS/s | A + B² |
+| RTL8812BU `0bda:b812` | RTL8822B (Jaguar2) | USB 2 | 2.5, 5 MS/s³ | up to 80 MS/s | A + B² |
 | RTL8812BU `0bda:b812` | RTL8822B (Jaguar2) | USB 3 | 2.5 – 40 MS/s | 80 MS/s | A + B |
 | RTL8812CU `0bda:c812` | RTL8822C (Jaguar3) | USB 2 only¹ | 2.5, 5 MS/s | up to 40 MS/s | A + B, coherent |
 | RTL8812EU `0bda:a81a` | RTL8822E (Jaguar3) | USB 2 | 2.5, 5 MS/s | up to 40 MS/s | A + B |
@@ -26,6 +26,14 @@ The 8812EU runs the 8822C code unchanged (same firmware entry stub, LA ring, C2H
 runs at 5 MS/s with zero faults, `evidence/phase6/`). Its board has no 2.4 GHz front end: the chip tunes
 there, but streams the ADC floor. Use it on 5 GHz.
 ² Same chip setting as on USB 3; the two-path measurements were made on USB 3.
+³ 5 MS/s needs a host that takes 40 MB/s of bulk-IN: a 64 KiB bank ships in 1465 µs (p99 1474) of its
+1618 µs on a desktop xHCI's USB 2 port, but in 1694–1733 µs on the Cardputer Zero's dwc2, which therefore
+streams 2.5 MS/s (5 MS/s gapped). Packing samples on the chip cannot close that gap: the chip's CPU and its
+USB DMA cannot use the same ring bank at once (FINDINGS "One master per ring bank").
+
+Below 20 MS/s the 8812BU tunes a 10 MHz channel (10 MS/s) or a 5 MHz one (5 and 2.5 MS/s): the channel
+width is the anti-alias filter, 4.8 dB lower floor than the 20 MHz channel folded down (FINDINGS
+"Narrowband widths"; `RxSettings::narrow = false` for the old 20 MHz channel).
 
 OEM-branded 8812BU: the **TP-Link Archer T3U Plus** (`2357:0138`), **Archer T4U v3** (`2357:0115`, tested in
 [kepyur](https://github.com/gilankpam/kepyur)) and **Archer T3U** (`2357:012d`, reported working in [#23](https://github.com/snokvist/wifi-sdr/issues/23): 2.5 MS/s on

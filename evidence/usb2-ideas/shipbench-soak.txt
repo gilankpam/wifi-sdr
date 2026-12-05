@@ -1,0 +1,38 @@
+# Back-to-back bank soaks on the Cardputer (no pacing gap between banks: harsher than the real schedule).
+# ttot = chip-clock time for one whole bank schedule; mean/max over all reps are kept on the chip.
+# Blocks without a result line: 40000-bank runs that the batch wrapper killed (first a 40 s, then a 75 s limit;
+# 40000 banks need ~52 s). In one of them a MAC RX frame (a stray, expected with --rx-on) also desynchronised
+# the bench's own parser (fixed afterwards). One 75 s kill is unexplained; 30000 banks with --rx-on then ran clean.
+# wsdr_probe shipbench --pid 0xb812 --plan 16352:1536,16352:1536,12288:1024,4160:0 --count 4000 --depth 32
+shipbench: host readback of the source differs at word 13183 (sample 6591): got 0xc0faa43f want 0xeb81a43f
+{"ev":"shipbench","plan":"16352:1536,16352:1536,12288:1024,4160:0","dst":"0xb87b0000","xfer":16384,"depth":32,"reps":4000,"done":1,"ttot_last16_us":[1293,1295,1317],"ttot_mean_us":1306.3,"ttot_max_us":1409,"steps_last_rep":[{"bytes":16352,"gn":1536,"tg":394,"tp":415},{"bytes":16352,"gn":1536,"tg":810,"tp":859},{"bytes":12288,"gn":1024,"tg":1122,"tp":1180},{"bytes":4160,"gn":0,"tg":1181,"tp":1312}],"pkts_ok":16000,"pkts_bad":0,"want":16000,"xfers":16000,"short":16000,"zlp":0,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --plan 16352:0,16352:0,16352:0,16000:0,144:0 --count 4000 --depth 32
+shipbench: host readback of the source differs at word 13183 (sample 6591): got 0xc0faa43f want 0xeb81a43f
+{"ev":"shipbench","plan":"16352:0,16352:0,16352:0,16000:0,144:0","dst":"0xb87b0000","xfer":16384,"depth":32,"reps":4000,"done":1,"ttot_last16_us":[1714,1729,1740],"ttot_mean_us":1733.0,"ttot_max_us":2035,"steps_last_rep":[{"bytes":16352,"gn":0,"tg":1,"tp":418},{"bytes":16352,"gn":0,"tg":418,"tp":838},{"bytes":16352,"gn":0,"tg":838,"tp":1270},{"bytes":16000,"gn":0,"tg":1270,"tp":1684},{"bytes":144,"gn":0,"tg":1685,"tp":1730}],"pkts_ok":20000,"pkts_bad":0,"want":20000,"xfers":20000,"short":20000,"zlp":0,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --plan 16352:1536,16352:1536,12288:1024,4160:0 --count 4000 --depth 32 --rx-on
+shipbench: host readback of the source differs at word 13183 (sample 6591): got 0xc0faa43f want 0xeb81a43f
+{"ev":"shipbench","plan":"16352:1536,16352:1536,12288:1024,4160:0","dst":"0xb87b0000","xfer":16384,"depth":32,"reps":4000,"done":1,"ttot_last16_us":[1293,1306,1321],"ttot_mean_us":1305.1,"ttot_max_us":1415,"steps_last_rep":[{"bytes":16352,"gn":1536,"tg":394,"tp":415},{"bytes":16352,"gn":1536,"tg":809,"tp":847},{"bytes":12288,"gn":1024,"tg":1110,"tp":1168},{"bytes":4160,"gn":0,"tg":1169,"tp":1300}],"pkts_ok":16000,"pkts_bad":0,"want":16000,"xfers":16000,"short":16000,"zlp":0,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --plan 16352:1536,16352:1536,12288:1024,4160:0 --count 40000 --depth 32 --rx-on
+shipbench: host readback of the source differs at word 13183 (sample 6591): got 0xc0faa43f want 0xeb81a43f
+# wsdr_probe shipbench --pid 0xb812 --plan 16352:1536,16352:1536,12288:1024,4160:0 --count 20000 --depth 32 --rx-on --d-us 1450
+shipbench: host readback of the source differs at word 13183 (sample 6591): got 0xc0faa43f want 0xeb81a43f
+# wsdr_probe shipbench --pid 0xb812 --plan 16352:1536,16352:1536,12288:1024,4160:0 --count 40000 --depth 32 --rx-on
+shipbench: host readback of the source differs at word 13183 (sample 6591): got 0xc0faa43f want 0xeb81a43f
+shipbench: stray 3672 B: 45 2a 72 aa .. 2f
+# wsdr_probe shipbench --pid 0xb812 --plan 16352:1536,16352:1536,12288:1024,4160:0 --count 40000 --depth 32 --rx-on --d-us 1450
+shipbench: host readback of the source differs at word 13183 (sample 6591): got 0xc0faa43f want 0xeb81a43f
+# wsdr_probe shipbench --pid 0xb812 --plan 16352:1536,16352:1536,12288:1024,4160:0 --count 20000 --depth 32
+shipbench: host readback of the source differs at word 13183 (sample 6591): got 0xc0faa43f want 0xeb81a43f
+{"ev":"shipbench","plan":"16352:1536,16352:1536,12288:1024,4160:0","dst":"0xb87b0000","xfer":16384,"depth":32,"reps":20000,"done":1,"ttot_last16_us":[1294,1308,1331],"ttot_mean_us":1308.1,"ttot_max_us":1454,"limit_us":1618,"over_limit":0,"steps_last_rep":[{"bytes":16352,"gn":1536,"tg":394,"tp":416},{"bytes":16352,"gn":1536,"tg":810,"tp":847},{"bytes":12288,"gn":1024,"tg":1110,"tp":1169},{"bytes":4160,"gn":0,"tg":1169,"tp":1295}],"pkts_ok":80000,"pkts_bad":0,"want":80000,"xfers":80000,"short":80000,"zlp":0,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --plan 16352:1536,16352:1536,12288:1024,4160:0 --count 20000 --depth 32 --d-us 1450
+shipbench: host readback of the source differs at word 13183 (sample 6591): got 0xc0faa43f want 0xeb81a43f
+{"ev":"shipbench","plan":"16352:1536,16352:1536,12288:1024,4160:0","dst":"0xb87b0000","xfer":16384,"depth":32,"reps":20000,"done":1,"ttot_last16_us":[1294,1305,1318],"ttot_mean_us":1307.5,"ttot_max_us":1517,"limit_us":1450,"over_limit":2,"steps_last_rep":[{"bytes":16352,"gn":1536,"tg":394,"tp":415},{"bytes":16352,"gn":1536,"tg":809,"tp":836},{"bytes":12288,"gn":1024,"tg":1099,"tp":1169},{"bytes":4160,"gn":0,"tg":1169,"tp":1295}],"pkts_ok":80000,"pkts_bad":0,"want":80000,"xfers":80000,"short":80000,"zlp":0,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --plan 16352:1536,16352:1536,12288:1024,4160:0 --count 30000 --depth 32 --rx-on
+shipbench: host readback of the source differs at word 13183 (sample 6591): got 0xc0faa43f want 0xeb81a43f
+{"ev":"shipbench","plan":"16352:1536,16352:1536,12288:1024,4160:0","dst":"0xb87b0000","xfer":16384,"depth":32,"reps":30000,"done":1,"ttot_last16_us":[1308,1342,1375],"ttot_mean_us":1307.5,"ttot_max_us":1429,"limit_us":1618,"over_limit":0,"steps_last_rep":[{"bytes":16352,"gn":1536,"tg":394,"tp":427},{"bytes":16352,"gn":1536,"tg":821,"tp":859},{"bytes":12288,"gn":1024,"tg":1122,"tp":1192},{"bytes":4160,"gn":0,"tg":1192,"tp":1352}],"pkts_ok":120000,"pkts_bad":0,"want":120000,"xfers":120000,"short":120000,"zlp":0,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}

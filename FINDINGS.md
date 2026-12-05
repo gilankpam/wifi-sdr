@@ -515,6 +515,19 @@ One unit (T4U v3, 2357:0115), USB 3, CCA off, ch 130 / 40 MHz. Levels are the no
 - Open: the 8822C (its stream still restarts), gapped mode (restarts), steps over 6 dB under a signal.
 - `wsdr_probe stream --igi-hop N --hop-ms MS --hop-mode 0..7` is the experiment (7 = the method above).
 
+### Narrowband widths below 20 MS/s (8822B, 2026-12-05, `evidence/usb2-ideas/narrowband-*.txt`)
+- `Session` used to map every width but 40 and 80 to 20 MHz, so the 5 / 10 MHz widths were never on.
+  devourer's narrowband set divides the baseband and the LA clock: fs = 20 MHz >> rate_sel at 5 MHz, 40 MHz
+  >> rate_sel at 10 MHz (`latime`, notes/usb2-bandwidth-ideas.md §2). The width then is the anti-alias
+  filter: flat to +-2.4 / +-4.4 MHz, 17-20 dB down outside.
+- `Receiver` (8812BU, `RxSettings::narrow`, on by default) tunes a 10 MHz channel at 10 MS/s and a 5 MHz
+  one at 5 and 2.5 MS/s (LA rate_sel - 2 / - 1, `StreamCfg::clk_shift`). Measured against the 20 MHz
+  channel at the same rates: floor 4.8 dB lower at 2.5 and 5 MS/s, 2.4 dB at 10; passband flat to
+  +-0.4 dB; beside the ch-36 access points (centre 5165 MHz, 5 MS/s) their folded-in bursts 17-18 dB lower,
+  on them the same. Sweeps, 2.4 GHz and retunes between widths: 0 restarts. Same USB cost.
+- At 2.5 MS/s the 5 MHz band still folds twice; a clean 2.5 MHz needs 5 MS/s and a host decimator.
+  The 8822C has no narrowband path in devourer and keeps 20 MHz.
+
 ### Lossless packing of raw recordings (8822B, 2026-12-03, measured: `evidence/pk48.txt`)
 40 MS/s with both paths is 320 MB/s of LA words, 19 GB a minute: more than this host's 14 GB tmpfs.
 - **What the words carry:** bits [63:48] were zero in every word of a 3 s recording; each of the four
@@ -535,6 +548,39 @@ One unit (T4U v3, 2357:0115), USB 3, CCA off, ch 130 / 40 MHz. Levels are the no
   common value: **2.47x at fixed gain, 1.72x under AGC**, bit-exact; 2.44x / 1.66x on 5 s live recordings.
   The CU's noise floor is higher in these runs (rms 160-265 against 16-36 on the 8812BU), so its samples
   need more bits.
+
+### One master per ring bank: on-chip packing cannot overlap the C2H DMA (8822B, 2026-12-05, measured: `evidence/usb2-ideas/halfpack-bank-conflict.txt`)
+The aim: 5 MS/s continuous over a USB 2 host too slow for 40 MB/s (the Cardputer Zero's dwc2 ships a raw
+bank in 1694–1733 µs of its 1618 µs). The plan (`notes/usb2-bandwidth-ideas.md` §1, "half-pack"): ship half
+of each bank raw while the CPU packs the other half to 4 B/sample. Its timing was measured with the DMA
+reading bank 0 and the CPU working in bank 1. The streamer needs both in the same bank, and there it fails.
+One unit, desktop, USB 3 and USB 2 alike (`wsdr_probe shipbench`, 200 reps each):
+- **CPU loads from the 64 KiB bank the C2H DMA is reading come back wrong**: 206 (USB 3) / 237 (USB 2) of
+  3072 gathered words, the source 16 bytes past the packets' last byte. In the half-pack streamer each
+  wrong word was the low half of the sample the DMA was shipping at that moment (packed sample i got bank
+  sample ~13 i on USB 3, ~2 i on USB 2: the DMA's pace). The packets themselves are right. The same
+  gather run before the packet: 0 wrong.
+- **CPU stores into that bank corrupt the packet**: 400 of 400 packets bad, with the stores 16 B to
+  32 KiB away from any byte the packet carries. In the streamer about 1 sample in 30 of the raw half
+  arrived as a copy of the sample before it: the symptom of §4's hazard (CPU stores into the bank the ADC
+  fills).
+- Loads from the other bank, and stores into it or into RX SRAM, disturb neither (400 of 400, 0 wrong).
+- So, with §4's hazard: **at any moment one master per ring bank.** The ADC holds one bank, and the C2H
+  DMA and the CPU take turns in the other.
+- **Half-pack cannot help** (inferred from measured costs). Taking turns, a sample costs the bank 257 ns
+  to pack (171 ns into DMEM, which C2H cannot read) and ~191 ns to ship raw on the Cardputer (8 B at
+  41.8 MB/s), ~179 ns on the desktop's USB 2 (1465 µs a bank). The best split on paper (gather half a
+  bank into DMEM while the previous bank's packed half ships from RX SRAM, then ship the raw half while
+  the CPU copies DMEM to RX SRAM) needs ~1550 of 1618 µs on the Cardputer, whose bank times have
+  +200–300 µs tails. Not built.
+- The half-pack streamer (`streamhp8822b.S`, `StreamCfg::halfpack`, `wsdr_probe stream --halfpack`)
+  stays on the unpushed branch `halfpack-5msps-wip` as the end-to-end reproduction: host-filled banks
+  checked byte for byte against a model of the bank SRAM, ~200 of the 4096 packed samples wrong in every
+  bank. Its schedule shipped a bank in 1170 µs (p99 1188) on the desktop's USB 2 against 1465 µs
+  (p99 1474) raw: the gain the hazard takes away.
+- Side finding: the desktop's USB 2 shows the Cardputer's EP0 read glitch (`ep0-read-glitch.txt`,
+  "gather word 2927"; read again, the word is right); its USB 3 did not.
+- Not measured: CPU loads from the bank the ADC is filling, and C2H reads of it.
 
 ### Unknowns (Phase 2 exit list)
 1. Does dbg port 0x8fc = 0 give a live bus on *our* unit? devourer reports dbg_port 0 as dead and uses

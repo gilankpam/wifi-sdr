@@ -34,8 +34,8 @@ public:
   // Fewest transfers a ring runs with when usbfs memory runs short (the 8812BU's default below 20 MS/s).
   static constexpr size_t kMinDepth = 64;
 
-  InOrderReader(libusb_device_handle *h, libusb_context *ctx, int depth)
-      : _h(h), _ctx(ctx), _want(static_cast<size_t>(std::max(depth, 1))) {}
+  InOrderReader(libusb_device_handle *h, libusb_context *ctx, int depth, size_t bytes = 16384)
+      : _h(h), _ctx(ctx), _want(static_cast<size_t>(std::max(depth, 1))), _bytes(bytes) {}
   ~InOrderReader() { stop(); }
 
   // Posts the ring. The kernel caps the memory of all posted usbfs transfers system-wide
@@ -46,7 +46,7 @@ public:
     _slots.resize(_want); // (after stop(): no transfer points into _slots any more)
     for (size_t i = 0; i < _slots.size(); i++) {
       Slot &s = _slots[i];
-      s.buf.resize(16384);
+      s.buf.resize(_bytes);
       s.x = libusb_alloc_transfer(0);
       if (!s.x)
         throw std::runtime_error("libusb_alloc_transfer");
@@ -157,6 +157,7 @@ private:
   libusb_device_handle *_h;
   libusb_context *_ctx;
   size_t _want;
+  size_t _bytes;
   std::vector<Slot> _slots;
   std::deque<size_t> _fifo;
 };

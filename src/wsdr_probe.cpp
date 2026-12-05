@@ -18,6 +18,17 @@
 //   wsdr_probe latime --pid 0xb812 [--rate 5] [--d-us 2000]
 //       Run latime8822b.S: the CPU arms the LA ring, waits D us on REG 0x568 and fires the trigger;
 //       the ring position at stop vs D * fs gives the sample rate and arm-to-first-sample latency.
+//   wsdr_probe packbench --pid 0xb812 [--variant 0..5] [--count REPS] [--cpuclk 0..3] [--cached]
+//       Run packbench8822b.S: how fast the CPU gathers the low 32 bits (path A) of each 8-byte LA word of
+//       one 64 KiB bank into a dense array (the cost of shipping 4 B/sample instead of 8). The LA is
+//       stopped; bank 0 holds a host pattern, bank 1 receives the gather and is checked. --cpuclk sets
+//       MCUFW_CTRL (0x80) [13:12] for the run; --cached reads the bank through KSEG0 (0x987A0000).
+//   wsdr_probe shipbench --pid 0xb812 --plan BYTES:GN[,BYTES:GN...] [--count REPS] [--dst ADDR] [--xfer N]
+//       Run shipbench8822b.S: one bank's schedule of C2H packets (BYTES payload each, out of LA bank 0)
+//       with the CPU gathering GN samples of bank 1 to 4 B/sample while each packet is in flight. Times
+//       every step on the chip clock; checks every packet and the gathered words. LA stopped.
+//       --src 0xB87A8000 gathers from the shipped bank instead (checked too): FINDINGS "One master per
+//       ring bank" (the CPU's loads come back wrong while the packet is in flight).
 //   wsdr_probe regs --pid 0xb812 --dump PREFIX
 //       Dump MAC 0x000-0x7ff, 0x1000-0x17ff and 0xfe00-0xfe7f after bring-up (PREFIX-init.txt) and after
 //       the C2H RX-path setup (PREFIX-c2h.txt), in rtw88 debugfs mac_N layout, for register diffs.
@@ -75,6 +86,9 @@
 #include "cpu88xx.h"
 #include "la88xx.h"
 #include "latime8822b.h"
+#include "bulkin88xx.h"
+#include "packbench8822b.h"
+#include "shipbench8822b.h"
 #include "logger.h"
 #include "marker8822b.h"
 #include "pk48.h"
@@ -121,6 +135,11 @@ struct Args {
   int count = 0;      // snap/c2h/c2hbench: command default when 0
   int settle_ms = 50; // snap: wait after arm before the first trigger
   int d_us = 2000;    // latime: arm-to-trigger delay on the chip clock
+  int variant = 3;    // packbench: loop shape (see packbench8822b.S)
+  int cpuclk = -1;    // packbench: MCUFW_CTRL [13:12] for the run, -1 = leave
+  bool cached = false; // packbench: read the bank through KSEG0
+  uint32_t dst = 0;    // packbench: CPU address of the gather target, 0 = LA bank 1 (checked)
+  uint32_t src = 0;    // shipbench: CPU address of the gather source, 0 = LA bank 1
   bool rate_given = false;
   double seconds = 10; // stream
   int to = 0;           // bandswitch: the channel to retune to
@@ -159,6 +178,11 @@ bool parse(int argc, char **argv, Args &a) {
     else if (k == "--dma") a.la.dma_type = static_cast<int>(num(v()));
     else if (k == "--dfir") a.la.dfir = static_cast<int>(num(v()));
     else if (k == "--plan") a.plan = v();
+    else if (k == "--variant") a.variant = static_cast<int>(num(v()));
+    else if (k == "--cpuclk") a.cpuclk = static_cast<int>(num(v()));
+    else if (k == "--cached") a.cached = true;
+    else if (k == "--dst") a.dst = static_cast<uint32_t>(num(v()));
+    else if (k == "--src") a.src = static_cast<uint32_t>(num(v()));
     else if (k == "--path") a.path = v();
     else if (k == "--lo") a.lo = static_cast<int>(num(v()));
     else if (k == "--hi") a.hi = static_cast<int>(num(v()));
@@ -312,7 +336,8 @@ int cmd_snap(Session &s, const Args &a) {
       std::printf("{\"ev\":\"snap\",\"k\":%d,\"done\":%d,\"r7c0\":\"0x%08x\",\"wrap\":%d,\"samples\":%zu,\"read_ms\":%.1f}\n",
                   k, si.done ? 1 : 0, si.r7c0, si.wrap ? 1 : 0, si.samples, si.read_ms);
       if (!a.dump.empty() && si.samples) {
-        uint8_t hdr[32] = {'D', 'V', 'L', 'A', 1, 1, 3, static_cast<uint8_t>(a.la.rate_sel),
+        // (the rate byte is fs = 80 MHz >> it: the narrowband widths divide the LA clock further)
+        uint8_t hdr[32] = {'D', 'V', 'L', 'A', 1, 1, 3, static_cast<uint8_t>(a.la.rate_sel + Receiver::clk_shift(a.open.bw)),
                            static_cast<uint8_t>(a.la.dma_type), static_cast<uint8_t>(si.wrap)};
         const uint32_t n32 = static_cast<uint32_t>(si.samples);
         std::memcpy(hdr + 12, &n32, 4);
@@ -590,6 +615,284 @@ int cmd_c2hbench(Session &s, const Args &a) {
   return rc;
 }
 
+// CPU gather speed: the low 32 bits of each 8-byte LA word of one bank into a dense array.
+int cmd_packbench(Session &s, const Args &a) {
+  Reg &r = s.reg();
+  Cpu8822b cpu(r);
+  constexpr uint32_t n = 8192; // one 64 KiB bank
+  const uint32_t reps = static_cast<uint32_t>(std::clamp(a.count > 0 ? a.count : 8, 1, 48));
+  const uint32_t variant = static_cast<uint32_t>(std::clamp(a.variant, 0, 5));
+  const uint32_t src = a.cached ? 0x987A0000u : 0xB87A0000u;
+  const uint32_t dst = a.dst ? a.dst : 0xB87B0000u;
+  const uint16_t r80 = r.r16(0x0080);
+  int rc = 1;
+  try {
+    r.w8(0x07C0, 0); // LA stopped: the ring is ours
+    std::vector<uint32_t> pat(2 * n);
+    for (uint32_t i = 0; i < n; i++) {
+      pat[2 * i] = 0x9E3779B9u * (i + 1);
+      pat[2 * i + 1] = ~pat[2 * i];
+    }
+    r.sram_write(La8822b::kRingOcp, pat.data(), pat.size() * 4);
+    std::vector<uint32_t> zero(n, 0);
+    r.sram_write(La8822b::kRingOcp + 0x10000, zero.data(), zero.size() * 4);
+    cpu.load(packbench8822b_bin, packbench8822b_bin_len);
+    if (a.cpuclk >= 0)
+      r.w16(0x0080, static_cast<uint16_t>((r.r16(0x0080) & ~0x3000u) | ((a.cpuclk & 3) << 12)));
+    const uint16_t r80_run = r.r16(0x0080);
+    const uint32_t seed[5] = {variant, reps, src, dst, n};
+    cpu.dmem_write(0x1000 + 0x0C, seed, sizeof seed);
+    cpu.start();
+    uint32_t st[3] = {0};
+    for (int i = 0; i < 100 && st[1] != 1; i++) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      cpu.dmem_read(0x1000, st, sizeof st);
+    }
+    cpu.halt();
+    const uint32_t passes = std::min(st[2], reps);
+    std::vector<uint32_t> dur(passes);
+    if (passes)
+      cpu.dmem_read(0x1000 + 0x40, dur.data(), dur.size() * 4);
+    int bad = -1; // gather variants: words that differ from the pattern's low words
+    int first_bad = -1;
+    uint32_t bad_got = 0;
+    if (variant >= 1 && variant <= 3 && !a.dst) {
+      std::vector<uint32_t> got(n);
+      r.sram_read(La8822b::kRingOcp + 0x10000, got.data(), got.size() * 4);
+      bad = 0;
+      for (uint32_t i = 0; i < n; i++)
+        if (got[i] != pat[2 * i] && bad++ == 0) {
+          first_bad = static_cast<int>(i);
+          bad_got = got[i];
+        }
+    }
+    if (first_bad >= 0)
+      std::fprintf(stderr, "packbench: first bad word %d: got 0x%08x want 0x%08x\n", first_bad, bad_got,
+                   pat[2 * first_bad]);
+    std::vector<uint32_t> sorted = dur;
+    std::sort(sorted.begin(), sorted.end());
+    const double med = sorted.empty() ? 0 : sorted[sorted.size() / 2];
+    std::printf("{\"ev\":\"packbench\",\"variant\":%u,\"cached\":%d,\"dst\":\"0x%08x\",\"r80\":\"0x%04x\",\"r80_run\":\"0x%04x\","
+                "\"magic\":\"0x%08x\",\"done\":%u,\"passes\":%u,\"min_us\":%u,\"med_us\":%.0f,\"max_us\":%u,"
+                "\"msps\":%.2f,\"bad\":%d}\n",
+                variant, a.cached ? 1 : 0, dst, r80, r80_run, st[0], st[1], passes,
+                sorted.empty() ? 0 : sorted.front(), med, sorted.empty() ? 0 : sorted.back(),
+                med > 0 ? n / med : 0.0, bad);
+    rc = st[0] == 0x9ACB0001u && st[1] == 1 && bad <= 0 ? 0 : 1;
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "packbench: %s\n", e.what());
+    try {
+      cpu.halt();
+    } catch (...) {
+    }
+  }
+  r.w16(0x0080, static_cast<uint16_t>((r.r16(0x0080) & ~0x3000u) | (r80 & 0x3000u)));
+  std::printf("{\"ev\":\"packbench.done\",\"alive\":%d}\n", r.alive() ? 1 : 0);
+  return rc;
+}
+
+// Ship-and-pack bench (shipbench8822b.S). --plan "BYTES:GN,BYTES:GN,..." is one bank's schedule: each
+// step ships a C2H packet of BYTES payload out of LA bank 0 (0 = none) while the CPU gathers GN samples
+// of bank 1 (low 32 bits of each word) to --dst (default: in place). LA stopped, pattern data, checked.
+int cmd_shipbench(Session &s, const Args &a) {
+  Reg &r = s.reg();
+  C2hRxPath rx(r);
+  Cpu8822b cpu(r);
+  constexpr uint32_t n = 8192;
+  struct Step {
+    size_t bytes, off;
+    uint32_t gn;
+  };
+  std::vector<Step> steps;
+  size_t off = 0;
+  uint32_t gsum = 0;
+  for (size_t pos = 0; pos < a.plan.size();) {
+    const size_t e = std::min(a.plan.find(',', pos), a.plan.size());
+    const std::string tok = a.plan.substr(pos, e - pos);
+    const size_t c = tok.find(':');
+    Step st{static_cast<size_t>(num(tok.substr(0, c).c_str())), off,
+            c == std::string::npos ? 0u : static_cast<uint32_t>(num(tok.substr(c + 1).c_str())) & ~7u};
+    if (st.bytes)
+      off += (24 + st.bytes + 7) & ~size_t(7);
+    gsum += st.gn;
+    steps.push_back(st);
+    pos = e + 1;
+  }
+  if (steps.empty() || steps.size() > 8 || off > 0x10000 || gsum > n)
+    throw std::runtime_error("shipbench: --plan BYTES:GN[,BYTES:GN...] (<= 8 steps, <= 64 KiB, <= 8192 samples)");
+  for (auto &st : steps)
+    if (st.bytes > 16383)
+      throw std::runtime_error("shipbench: payload > 16383");
+  const uint32_t reps = static_cast<uint32_t>(std::clamp(a.count > 0 ? a.count : 8, 1, 100000));
+  const uint32_t src = a.src ? a.src : 0xB87B0000u; // --src elsewhere than bank 0: read-latency tests (not checked)
+  const uint32_t dst = a.dst ? a.dst : src;          // default: in place
+  const size_t xfer = static_cast<size_t>(std::max(a.xfer, 512));
+  InOrderReader rd(s.handle(), s.context(), a.depth, xfer);
+  int rc = 1;
+  try {
+    rx.apply(a.rx_on, a.fwff_off); // also stops the LA
+    for (auto [addr, val] : a.sets) // e.g. RX aggregation: --set 0x10c=.. --set 0x280=..
+      r.w32(addr, val);
+    std::vector<uint8_t> b0(0x10000);
+    uint32_t x = 0x1234567u;
+    for (auto &b : b0) {
+      x ^= x << 13, x ^= x >> 17, x ^= x << 5;
+      b = static_cast<uint8_t>(x);
+    }
+    std::vector<const Step *> pk; // steps that ship a packet, in order
+    uint32_t rec[8][4] = {};
+    for (size_t k = 0; k < steps.size(); k++) {
+      const Step &st = steps[k];
+      rec[k][1] = st.gn;
+      if (!st.bytes)
+        continue;
+      uint8_t *d = b0.data() + st.off;
+      std::memset(d, 0, 24);
+      d[0] = static_cast<uint8_t>(st.bytes & 0xFF);
+      d[1] = static_cast<uint8_t>((st.bytes >> 8) & 0x3F);
+      d[3] = 0x80;
+      d[11] = 0x10;
+      rec[k][0] = c2h_request(0x16000u + static_cast<uint32_t>(st.off));
+      pk.push_back(&st);
+    }
+    r.sram_write(La8822b::kRingOcp, b0.data(), b0.size());
+    std::vector<uint32_t> pat(2 * n);
+    for (uint32_t i = 0; i < n; i++) {
+      pat[2 * i] = 0x9E3779B9u * (i + 1);
+      pat[2 * i + 1] = ~pat[2 * i];
+    }
+    r.sram_write(La8822b::kRingOcp + 0x10000, pat.data(), pat.size() * 4);
+    { // the host's own write + read of the source pattern (separates EP0 window faults from CPU faults)
+      std::vector<uint32_t> back(pat.size());
+      r.sram_read(La8822b::kRingOcp + 0x10000, back.data(), back.size() * 4);
+      for (size_t i = 0; i < back.size(); i++)
+        if (back[i] != pat[i]) {
+          std::fprintf(stderr, "shipbench: host readback of the source differs at word %zu (sample %zu): got 0x%08x want 0x%08x\n",
+                       i, i / 2, back[i], pat[i]);
+          break;
+        }
+    }
+    cpu.load(shipbench8822b_bin, shipbench8822b_bin_len);
+    const uint32_t seed[4] = {reps, static_cast<uint32_t>(steps.size()), src, dst};
+    cpu.dmem_write(0x1000 + 0x10, seed, sizeof seed);
+    cpu.dmem_write(0x1000 + 0x40, rec, sizeof rec);
+    const uint32_t limit = a.d_us != 2000 ? static_cast<uint32_t>(a.d_us) : 1618u; // --d-us: the bank budget to count against
+    cpu.dmem_write(0x1000 + 0x34, &limit, sizeof limit);
+    rd.start();
+    rd.drain(20);
+    cpu.start();
+
+    // Byte-stream parse: a packet may fill a transfer exactly (no short packet), so packets are cut
+    // out of the concatenated completions by their descriptor length.
+    std::vector<uint8_t> acc;
+    unsigned ok = 0, bad = 0, xfers = 0, shorts = 0, zlp = 0, strays = 0;
+    const unsigned want = reps * static_cast<unsigned>(pk.size());
+    const auto dl = clk::now() + std::chrono::milliseconds(3000 + 2 * static_cast<long>(reps));
+    while (ok + bad < want && clk::now() < dl) {
+      InOrderReader::Done d;
+      if (!rd.next(d, 100))
+        continue;
+      if (d.status == LIBUSB_TRANSFER_COMPLETED && d.len > 0) {
+        xfers++;
+        shorts += static_cast<size_t>(d.len) < xfer;
+        acc.insert(acc.end(), d.data, d.data + d.len);
+      } else if (d.status == LIBUSB_TRANSFER_COMPLETED) {
+        zlp++;
+      }
+      rd.release();
+      while (acc.size() >= 24) {
+        const Step &st = *pk[(ok + bad) % pk.size()];
+        const size_t len = 24 + (acc[0] | ((acc[1] & 0x3F) << 8));
+        if (!(acc[11] & 0x10) || len != 24 + st.bytes) { // not ours (a MAC RX frame with --rx-on): skip that frame
+          // its own length: descriptor + driver info (8-byte units in [19:16]) + packet
+          const size_t flen = 24 + static_cast<size_t>(acc[2] & 0x0F) * 8 + (acc[0] | ((acc[1] & 0x3F) << 8));
+          if (strays++ < 4)
+            std::fprintf(stderr, "shipbench: stray %zu B after %u packets: %02x %02x %02x %02x .. %02x\n", acc.size(),
+                         ok + bad, acc[0], acc[1], acc[2], acc[3], acc[11]);
+          if (acc.size() < flen)
+            break; // (the rest of it is in the next transfer)
+          acc.erase(acc.begin(), acc.begin() + static_cast<long>(flen));
+          continue;
+        }
+        if (acc.size() < len)
+          break;
+        const uint8_t *e = b0.data() + st.off;
+        if (std::memcmp(acc.data(), e, 12) == 0 && std::memcmp(acc.data() + 24, e + 24, st.bytes) == 0)
+          ok++;
+        else
+          bad++;
+        acc.erase(acc.begin(), acc.begin() + static_cast<long>(len));
+      }
+    }
+    if (ok + bad < want)
+      std::fprintf(stderr, "shipbench: timeout after %u of %u packets (%u strays), r294 %08x\n", ok + bad, want, strays,
+                   r.r32(0x0294));
+    uint32_t st[3] = {0};
+    for (int i = 0; i < (ok + bad < want ? 2 : 150); i++) {
+      cpu.dmem_read(0x1000, st, sizeof st);
+      if (st[1] == 1)
+        break;
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    cpu.halt();
+    rd.stop();
+    const uint32_t done = std::min(st[2], reps);
+    std::vector<uint32_t> tot(16);
+    cpu.dmem_read(0x1000 + 0x100, tot.data(), 64);
+    cpu.dmem_read(0x1000 + 0x40, rec, sizeof rec);
+    uint32_t agg[4] = {}; // max, sum, limit, reps over the limit: kept by the chip over all reps
+    cpu.dmem_read(0x1000 + 0x2C, agg, sizeof agg);
+    tot.resize(std::min(done, 16u)); // (none done: no timing to show)
+    std::sort(tot.begin(), tot.end());
+    int gbad = -1, gfirst = -1;
+    // --src in bank 0 (the bank the packets come from): checked against bank 0's own content
+    const bool src_b0 = src >= 0xB87A0000u && src + 8 * gsum <= 0xB87B0000u;
+    const auto want_g = [&](uint32_t i) {
+      uint32_t w = pat[2 * i];
+      if (src_b0)
+        std::memcpy(&w, b0.data() + (src - 0xB87A0000u) + 8 * i, 4);
+      return w;
+    };
+    if (gsum && (!a.src || src_b0) && (dst >> 24) == 0xB8 && (dst != src || reps == 1)) { // in place, a second rep reads packed data
+      std::vector<uint32_t> got(gsum);
+      r.sram_read(dst - 0xA0000000u, got.data(), got.size() * 4);
+      gbad = 0;
+      for (uint32_t i = 0; i < gsum; i++)
+        if (got[i] != want_g(i) && gbad++ == 0) {
+          gfirst = static_cast<int>(i);
+          std::fprintf(stderr, "shipbench: gather word %u: got 0x%08x want 0x%08x\n", i, got[i], want_g(i));
+        }
+    }
+    if (gbad == 1 && gfirst >= 7) { // the same word again, in a short EP0 read where it is not the tail of a 64-byte packet
+      uint32_t w[16];
+      r.sram_read(dst - 0xA0000000u + static_cast<uint32_t>(gfirst) * 4 - 28, w, sizeof w);
+      std::fprintf(stderr, "shipbench: word %d read again in the middle of a 64-byte read: 0x%08x\n", gfirst, w[7]);
+      if (w[7] == want_g(static_cast<uint32_t>(gfirst)))
+        gbad = 0; // the memory is right; the first EP0 read was not
+    }
+    std::printf("{\"ev\":\"shipbench\",\"plan\":\"%s\",\"src\":\"0x%08x\",\"dst\":\"0x%08x\",\"xfer\":%zu,\"depth\":%d,\"reps\":%u,\"done\":%u,"
+                "\"ttot_last16_us\":[%u,%u,%u],\"ttot_mean_us\":%.1f,\"ttot_max_us\":%u,\"limit_us\":%u,\"over_limit\":%u,\"steps_last_rep\":[",
+                a.plan.c_str(), src, dst, xfer, a.depth, done, st[1], tot.front(), tot[tot.size() / 2], tot.back(),
+                done ? static_cast<double>(agg[1]) / done : 0.0, agg[0], agg[2], agg[3]);
+    for (size_t k = 0; k < steps.size(); k++)
+      std::printf("%s{\"bytes\":%zu,\"gn\":%u,\"tg\":%u,\"tp\":%u}", k ? "," : "", steps[k].bytes, steps[k].gn, rec[k][2],
+                  rec[k][3]);
+    std::printf("],\"pkts_ok\":%u,\"pkts_bad\":%u,\"want\":%u,\"xfers\":%u,\"short\":%u,\"zlp\":%u,\"gather_bad\":%d,"
+                "\"gather_first_bad\":%d}\n",
+                ok, bad, want, xfers, shorts, zlp, gbad, gfirst);
+    rc = st[1] == 1 && ok == want && bad == 0 && gbad <= 0 ? 0 : 1;
+  } catch (const std::exception &e) {
+    std::fprintf(stderr, "shipbench: %s\n", e.what());
+    try {
+      cpu.halt();
+    } catch (...) {
+    }
+  }
+  rx.restore();
+  std::printf("{\"ev\":\"shipbench.done\",\"alive\":%d}\n", r.alive() ? 1 : 0);
+  return rc;
+}
+
 // CPU-timed LA arm -> trigger: ring position after D us of the chip's own clock. Not wrapped
 // (D < ring period) it measures fs and the arm latency; wrapped, pos mod 16384 checks drift.
 int cmd_latime(Session &s, const Args &a) {
@@ -619,7 +922,7 @@ int cmd_latime(Session &s, const Args &a) {
     cpu.halt();
     const uint32_t fin = (r7c0 & 0x7FFF0000u) >> 16;
     const int wrap = static_cast<int>(r7c0 >> 31);
-    const double fs = 80e6 / (1u << a.la.rate_sel);
+    const double fs = 80e6 / (1u << (a.la.rate_sel + Receiver::clk_shift(a.open.bw)));
     const int64_t pos = static_cast<int64_t>(fin) - 0x4000;
     const double elapsed = static_cast<double>(st[3] - st[2]); // us, arm -> after trigger
     const double expect = elapsed * fs / 1e6;
@@ -944,6 +1247,7 @@ int cmd_stream(Session &s, const Args &a) {
   if (!a.rate_given)
     c.la.rate_sel = 5;
   c.synthetic = a.synthetic;
+  c.clk_shift = Receiver::clk_shift(a.open.bw); // --bw 5 / 10: LA clock 20 / 40 MHz >> rate
   // >= 20 MS/s needs the Receiver's depth: 256 URBs (5 a bank: ~51 banks, ~10.5 ms at 40 MS/s); 32
   // (~6 banks, ~1.3 ms) missed the deadline within 8-14 s of a 30-s run
   c.depth = std::clamp(a.depth > 16 ? a.depth : c.la.rate_sel <= 2 ? 256 : 32, 4, 512);
@@ -952,7 +1256,7 @@ int cmd_stream(Session &s, const Args &a) {
   Stream8822b st(s, c);
   if (!(a.seconds > 0) || (!a.gapped && !(a.seconds < 1e6)))
     throw std::runtime_error("--seconds must be > 0 (and finite unless --gapped)");
-  if (!a.gapped && c.la.rate_sel == 0)
+  if (!a.gapped && c.la.rate_sel + c.clk_shift == 0)
     throw std::runtime_error("80 MS/s (--rate 0) cannot stream: add --gapped");
   const uint64_t want = a.gapped ? UINT64_MAX : static_cast<uint64_t>(a.seconds * st.fs() / Stream8822b::kBankSamples + 0.5);
   const auto t_start = std::chrono::steady_clock::now();
@@ -1218,7 +1522,7 @@ int main(int argc, char **argv) {
   Args a;
   if (!parse(argc, argv, a)) {
     std::fprintf(stderr,
-                 "usage: wsdr_probe ring|snap|marker|c2h|c2hbench|latime|stream|regs|dbgscan|tapscan --pid 0xNNNN [options] "
+                 "usage: wsdr_probe ring|snap|marker|c2h|c2hbench|latime|packbench|shipbench|stream|regs|dbgscan|tapscan --pid 0xNNNN [options] "
                  "(see source header)\n");
     return 2;
   }
@@ -1253,6 +1557,10 @@ int main(int argc, char **argv) {
   if (a.cmd == "regs")
     return cmd_regs(s, a);
   try {
+    if (a.cmd == "packbench")
+      return cmd_packbench(s, a);
+    if (a.cmd == "shipbench")
+      return cmd_shipbench(s, a);
     if (a.cmd == "stream")
       return cmd_stream(s, a);
     if (a.cmd == "stallfix")

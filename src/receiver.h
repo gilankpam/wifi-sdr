@@ -47,6 +47,9 @@ struct RxSettings {
                         // 40 MHz channel, with devourer's BW20 DFIR (+-10 MHz): at 20 MHz width the OFDM
                         // CCA/AGC freezes the LA in 120-sample runs (~7000/s with a strong analog FPV signal;
                         // 0 at 40 MHz width or with CCA off, measured)
+  bool narrow = true;   // 8812BU below 20 MS/s: a 10 MHz channel at 10 MS/s and a 5 MHz one at 5 and 2.5 MS/s
+                        // (devourer's narrowband re-clock divides the baseband and the LA clock by 2 / 4: the
+                        // width is the anti-alias filter). false: a 20 MHz channel, folded 2 / 4 / 8 times
   bool agc = false;     // true: chip AGC; false: fixed gain (OFDM CCA off, IGI pinned)
   double gain_db = 30;
   bool allow_gapped = false; // rate_sel below min_rate_sel streams gapped (see BankMeta::gapped)
@@ -147,10 +150,15 @@ public:
 
   // Pure helpers (also used by tests and UIs).
   static double rate_of(int rate_sel) { return 80e6 / (1 << rate_sel); }
+  // How many times a channel width divides the LA clock (FINDINGS "USB 2 bandwidth"; 8822B): 1 at 10 MHz,
+  // 2 at 5 MHz. The LA's own rate_sel is then rate_sel - this.
+  static int clk_shift(int width) { return width == 5 ? 2 : width == 10 ? 1 : 0; }
   static int width_of(const RxSettings &s, bool cu) {
     if (s.rate_sel == 0 && !cu)
       return 80;
-    if (!s.wide || s.rate_sel > 2)
+    if (s.rate_sel > 2)
+      return cu || !s.narrow ? 20 : s.rate_sel == 3 ? 10 : 5;
+    if (!s.wide)
       return 20;
     // 8812BU at 20 MS/s: 40 MHz too, but not at the ends of 5 GHz, where the 40 MHz centres stop 10 MHz
     // short (18/231 against 16/233) and would leave the frequency at or past fs/2

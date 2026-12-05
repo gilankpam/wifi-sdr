@@ -57,7 +57,7 @@ struct OpenOpts {
   int bus = -1;       // optional: only the adapter on this USB bus ...
   std::string port;   // ... and port path ("1", "1.2"); empty = any
   int channel = 36;   // primary 20 MHz channel
-  int bw = 20;        // 20 / 40 / 80
+  int bw = 20;        // 20 / 40 / 80; 5 / 10 (8822B narrowband: also divides the LA clock, StreamCfg::clk_shift)
   int offset = 1;     // devourer ChannelOffset at 40/80 MHz (where the centre sits from the primary; 1: above)
   bool reset = true;  // libusb_reset_device before claim (devourer default)
   bool thermal_track = true; // devourer's ~2 s RF thermal tick; off for timing-critical probes
@@ -95,6 +95,7 @@ private:
   std::unique_ptr<Reg> _reg;
   bool _ss = false;
   std::string _chip;
+  bool _j3 = false; // 8822C / 8822E: no narrowband widths (Stream8822c keeps the full LA clock)
 };
 
 } // namespace wsdr

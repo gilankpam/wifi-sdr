@@ -1,0 +1,46 @@
+# first probe revision (flags --nreq N --gn N --spacing B --nowait; later replaced by --plan). tg/tp0/ttot = [min, median, max] us
+# in-place gather with more than one rep reads already-packed data: gather_bad is only meaningful with --count 1 or a separate --dst
+# wsdr_probe shipbench --pid 0xb812 --nreq 0 --gn 2048 --count 1
+{"ev":"shipbench","bytes":16352,"nreq":0,"gn":2048,"dst":"0xb87b0000","nowait":0,"xfer":16384,"depth":16,"reps":1,"done":1,"tg_us":[525,525,525],"tp0_us":[3093299324,3093299324,3093299324],"ttot_us":[525,525,525],"pkts_ok":0,"pkts_bad":0,"want":0,"xfers":0,"short":0,"gather_bad":0,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --nreq 0 --gn 2048 --dst 0xb8702000
+{"ev":"shipbench","bytes":16352,"nreq":0,"gn":2048,"dst":"0xb8702000","nowait":0,"xfer":16384,"depth":16,"reps":8,"done":1,"tg_us":[525,525,526],"tp0_us":[2181038079,3093562984,3221291008],"ttot_us":[525,526,526],"pkts_ok":0,"pkts_bad":0,"want":0,"xfers":0,"short":0,"gather_bad":0,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --nreq 1 --gn 1024 --dst 0xb8702000 --count 16
+{"ev":"shipbench","bytes":16352,"nreq":1,"gn":1024,"dst":"0xb8702000","nowait":0,"xfer":16384,"depth":16,"reps":16,"done":1,"tg_us":[263,263,264],"tp0_us":[402,432,454],"ttot_us":[403,432,454],"pkts_ok":16,"pkts_bad":0,"want":16,"xfers":16,"short":16,"gather_bad":0,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --nreq 1 --gn 0 --count 16
+{"ev":"shipbench","bytes":16352,"nreq":1,"gn":0,"dst":"0xb87b0000","nowait":0,"xfer":16384,"depth":16,"reps":16,"done":1,"tg_us":[0,0,1],"tp0_us":[398,420,432],"ttot_us":[398,420,432],"pkts_ok":16,"pkts_bad":0,"want":16,"xfers":16,"short":16,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --nreq 0 --gn 1024 --dst 0x80208000
+{"ev":"shipbench","bytes":16352,"nreq":0,"gn":1024,"dst":"0x80208000","nowait":0,"xfer":16384,"depth":16,"reps":8,"done":1,"tg_us":[174,175,175],"tp0_us":[2181038079,3093562984,3221291008],"ttot_us":[175,175,176],"pkts_ok":0,"pkts_bad":0,"want":0,"xfers":0,"short":0,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --nreq 4 --bytes 16360 --xfer 16384
+{"ev":"shipbench","bytes":16360,"nreq":4,"gn":0,"dst":"0xb87b0000","nowait":0,"xfer":16384,"depth":16,"reps":8,"done":1,"tg_us":[0,0,1],"tp0_us":[424,453,466],"ttot_us":[1792,1809,1841],"pkts_ok":32,"pkts_bad":0,"want":32,"xfers":32,"short":0,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --nreq 4 --bytes 16360 --xfer 32768
+{"ev":"shipbench","bytes":16360,"nreq":4,"gn":0,"dst":"0xb87b0000","nowait":0,"xfer":32768,"depth":16,"reps":8,"done":1,"tg_us":[0,0,1],"tp0_us":[428,454,475],"ttot_us":[1801,1819,1845],"pkts_ok":32,"pkts_bad":0,"want":32,"xfers":32,"short":32,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --nreq 4 --bytes 16360 --xfer 65536
+shipbench: stray 15360 B: a8 f6 f0 e7 .. ee
+shipbench: stray 15360 B: 3a fa 24 88 .. f8
+shipbench: stray 15360 B: 00 f1 f4 ce .. 4b
+shipbench: stray 15360 B: 27 35 5d c1 .. f1
+{"ev":"shipbench","bytes":16360,"nreq":4,"gn":0,"dst":"0xb87b0000","nowait":0,"xfer":65536,"depth":16,"reps":8,"done":1,"tg_us":[0,0,1],"tp0_us":[425,455,467],"ttot_us":[1784,1818,1840],"pkts_ok":9,"pkts_bad":23,"want":32,"xfers":32,"short":32,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --nreq 4 --bytes 16352 --xfer 65536
+shipbench: stray 15864 B: d2 0a c9 24 .. 57
+shipbench: stray 15352 B: a8 f6 f0 e7 .. ee
+shipbench: stray 15352 B: 3a fa 24 88 .. f8
+shipbench: stray 15352 B: 00 f1 f4 ce .. 4b
+{"ev":"shipbench","bytes":16352,"nreq":4,"gn":0,"dst":"0xb87b0000","nowait":0,"xfer":65536,"depth":16,"reps":8,"done":1,"tg_us":[0,0,1],"tp0_us":[397,443,465],"ttot_us":[1750,1794,1806],"pkts_ok":9,"pkts_bad":23,"want":32,"xfers":32,"short":32,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --nreq 4 --bytes 16352 --depth 64
+{"ev":"shipbench","bytes":16352,"nreq":4,"gn":0,"dst":"0xb87b0000","nowait":0,"xfer":16384,"depth":64,"reps":8,"done":1,"tg_us":[0,0,1],"tp0_us":[395,420,432],"ttot_us":[1668,1704,1705],"pkts_ok":32,"pkts_bad":0,"want":32,"xfers":32,"short":32,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --nreq 8 --bytes 8168 --spacing 8192
+{"ev":"shipbench","bytes":8168,"nreq":8,"gn":0,"dst":"0xb87b0000","nowait":0,"xfer":16384,"depth":16,"reps":8,"done":1,"tg_us":[0,0,1],"tp0_us":[191,237,239],"ttot_us":[1793,1841,1863],"pkts_ok":64,"pkts_bad":0,"want":64,"xfers":64,"short":64,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --nreq 4 --nowait
+{"ev":"shipbench","bytes":16352,"nreq":4,"gn":0,"dst":"0xb87b0000","nowait":1,"xfer":16384,"depth":16,"reps":8,"done":1,"tg_us":[0,0,1],"tp0_us":[2181038079,3093562984,3221291008],"ttot_us":[397,420,432],"pkts_ok":2,"pkts_bad":6,"want":32,"xfers":8,"short":8,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}

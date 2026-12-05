@@ -87,7 +87,7 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
   La8822b la(r);
   Cpu8822b cpu(r);
   InOrderReader rd(_s.handle(), _s.context(), _c.depth);
-  const uint32_t period5 = 512u << _c.la.rate_sel;
+  const uint32_t period5 = 512u << (_c.la.rate_sel + _c.clk_shift);
   const int32_t guard5 = _c.guard_us * 5;
 
   uint8_t data_desc[24], trl_desc[24];
