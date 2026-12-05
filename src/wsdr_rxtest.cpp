@@ -6,9 +6,10 @@
 //   --gain-hop alternates the gain between --gain and DB every MS and prints, per stretch, the quietest
 //   bank's rms (path A, every 8th sample): on an 8812BU the level must follow with "restarts" at 0. At the
 //   end, per gain BankMeta::gain_db named (and -1: changing), the banks' rms on each path: min/median/p99/max.
-//   --grid-ms P (with --sweep): Receiver::sweep on a UTC grid of P ms (SweepGrid, gap 30 ms) instead of set()
-//   per dwell; the summary's "grid" says how late each step's first sample was after its slot started
-//   (min/median/max) and the share of the slots listened to (first sample to last). --t0 S: the grid's start
+//   --grid-ms P (with --sweep): Receiver::sweep on a UTC grid of P ms (SweepGrid; --gap-ms G, default 0)
+//   instead of set() per dwell; the summary's "grid" says how late each step's first sample was after its
+//   slot started (min/median/max), the time without samples between one step's last sample and the next
+//   one's first (dead: tune, restart and the wait for the slot), and the share of the slots listened to. --t0 S: the grid's start
 //   (UTC s; default the second after next): two processes given the same one step together.
 //   --gapped allows rates the link cannot stream (RxSettings::allow_gapped), e.g. --rate 0 (80 MS/s).
 // Opens the adapter, streams, optionally retunes half-way, and prints status JSON once a second plus a
@@ -41,7 +42,7 @@ int main(int argc, char **argv) {
   set.rate_sel = 5;
   double seconds = 10, retune = 0, sw0 = 0, sw1 = 0, swstep = 0;
   int dwell_ms = 280, grid_ms = 0;
-  double grid_t0 = 0;
+  double grid_t0 = 0, gap_ms = 0;
   double hop_db = -1;
   int hop_ms = 0;
   int bus = -1;
@@ -73,6 +74,7 @@ int main(int argc, char **argv) {
     else if (k == "--dwell-ms") dwell_ms = std::atoi(v), i++;
     else if (k == "--grid-ms") grid_ms = std::atoi(v), i++;
     else if (k == "--t0") grid_t0 = std::strtod(v, nullptr), i++;
+    else if (k == "--gap-ms") gap_ms = std::strtod(v, nullptr), i++;
     else if (k == "--agc") set.agc = true;
     else if (k == "--gapped") set.allow_gapped = true;
     else if (k == "--bus") bus = std::atoi(v), i++;
@@ -83,8 +85,8 @@ int main(int argc, char **argv) {
     std::fprintf(stderr, "--dwell-ms must be > 0\n");
     return 2;
   }
-  if (grid_ms && grid_ms <= 30 + 50) {
-    std::fprintf(stderr, "--grid-ms must be > 80 (the 30 ms gap + 50 ms to listen)\n");
+  if (grid_ms && grid_ms <= gap_ms + 50) {
+    std::fprintf(stderr, "--grid-ms must be > --gap-ms + 50\n");
     return 2;
   }
   if (!pid) {
@@ -127,9 +129,10 @@ int main(int argc, char **argv) {
   for (double f = sw0; swstep > 0 && f <= sw1 + 1; f += swstep)
     centres.push_back(f);
   const SweepGrid grid{grid_t0 > 0 ? grid_t0 : SweepGrid::default_t0(), grid_ms / 1e3};
-  std::vector<double> late, listened;
+  std::vector<double> late, listened, dead;
   late.reserve(static_cast<size_t>(grid_ms ? seconds * 1e3 / grid_ms : 0) + 16);
   listened.reserve(late.capacity());
+  dead.reserve(late.capacity());
   double step_first = 0, step_last = 0;
   int64_t step_key = -1;
   const auto end_step = [&] {
@@ -164,6 +167,8 @@ int main(int argc, char **argv) {
       const int64_t key = static_cast<int64_t>(m.pass) << 16 | m.step;
       if (key != step_key) {
         end_step();
+        if (step_last > 0)
+          dead.push_back(m.t_utc - step_last);
         late.push_back(std::fmod(m.t_utc - grid.t0_utc, grid.period_s)); // after the start of the slot it is in
         step_first = m.t_utc;
         step_key = key;
@@ -184,7 +189,7 @@ int main(int argc, char **argv) {
   if (swstep > 0) {
     // --grid-ms: the receiver steps itself on the grid; else a set() per dwell, as the Spectral Map does
     if (grid_ms > 0)
-      rx.sweep(centres, 0, 0.03, grid);
+      rx.sweep(centres, 0, gap_ms / 1e3, grid);
     uint64_t steps = 0, restarts = 0;
     auto next = t0;
     size_t k = 0;
@@ -255,12 +260,14 @@ int main(int argc, char **argv) {
   const auto pc = [](const std::vector<double> &v, double p) { return v.empty() ? 0 : v[(v.size() - 1) * p]; };
   if (grid_ms > 0) { // (the last step may have been cut short by the stop: left out)
     std::sort(late.begin(), late.end());
+    std::sort(dead.begin(), dead.end());
     double sum = 0;
     for (const double l : listened)
       sum += l;
     std::printf("{\"ev\":\"grid\",\"period_ms\":%d,\"steps\":%zu,\"late_min_ms\":%.2f,\"late_med_ms\":%.2f,"
-                "\"late_max_ms\":%.2f,\"listened\":%.3f}\n",
-                grid_ms, late.size(), pc(late, 0) * 1e3, pc(late, .5) * 1e3, pc(late, 1) * 1e3,
+                "\"late_max_ms\":%.2f,\"dead_med_ms\":%.2f,\"dead_p95_ms\":%.2f,\"listened\":%.3f}\n",
+                grid_ms, late.size(), pc(late, 0) * 1e3, pc(late, .5) * 1e3, pc(late, 1) * 1e3, pc(dead, .5) * 1e3,
+                pc(dead, .95) * 1e3,
                 listened.empty() ? 0 : sum / listened.size());
   }
   if (hop_ms) { // the banks of each gain must sit at its level on both paths; -1: a change was under way

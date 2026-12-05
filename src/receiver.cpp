@@ -367,7 +367,10 @@ void Receiver::worker() {
     try {
       if (ch != _hw_channel || width != _hw_width) {
         const Primary p = primary_for(ch, width);
-        _s->tune(p.channel, width, p.offset);
+        if (step >= 0 && !_caps.cu) // a sweep step on the 8822B: FastRetune where it applies
+          _s->hop(p.channel, width, p.offset);
+        else
+          _s->tune(p.channel, width, p.offset);
         _hw_channel = ch;
         _hw_width = width;
       }
@@ -401,6 +404,8 @@ void Receiver::worker() {
     c.la.rate_sel = cur.rate_sel;
     // >= 20 MS/s needs ~13 ms of posted URBs; the 8812CU wants ~100 ms (FINDINGS §4)
     c.depth = cur.depth > 0 ? std::min(cur.depth, 1024) : _caps.cu || cur.rate_sel <= 2 ? 256 : 64;
+    if (step >= 0) // a sweep step's restart (8822B; StreamCfg::drain_ms)
+      c.drain_ms = 2;
     c.la.igi = cur.agc ? -1 : igi_for(cur.gain_db, _caps.cu);
     c.la.no_cca = !cur.agc;
     // 0 leaves devourer's DFIR (8822B: BW20 set; 8822C: per width)

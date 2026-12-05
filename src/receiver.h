@@ -194,8 +194,12 @@ public:
   // around; the other settings (rate, width, gain) stay those of set(). Every run is a new gen and its
   // banks carry step/pass. An empty list stops the sweep (the stream returns to settings().freq). A new
   // list starts again at step 0, pass 0. A set() that changes the hardware restarts the current step.
-  // gap_s: a pause with the chip idle between steps. Back-to-back runs stall the 8812BU's RX DMA more
-  // often (LOG 2026-11-22: 5 stalls in 5 min without a gap, 2 with 30 ms).
+  // On the 8812BU a step retunes with FastRetune where the width stays (Session::hop) and restarts with a
+  // 2 ms drain (StreamCfg::drain_ms): about 21 ms without listening per step at 40 MS/s instead of ~86
+  // (MEASURED, fast-retune-probe, USB 3 on a good port, no gap: evidence/fast-retune/).
+  // gap_s: a pause with the chip idle between steps, on top of that. Back-to-back runs stalled the
+  // 8812BU's RX DMA more often on one host port (LOG 2026-11-22: 5 stalls in 5 min without a gap, 2 with
+  // 30 ms; that port is a known bad one); on a good port 1000 steps without a gap ran without a fault.
   // grid (period_s > 0): steps follow the shared clock instead of their dwell (dwell_s unused). A step is
   // tuned during the idle time before its slot, starts streaming at the slot's start and stops gap_s
   // before its end, so the gap stays; a step that cannot start in time (a fault, a settings change)

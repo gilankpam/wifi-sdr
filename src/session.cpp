@@ -113,6 +113,8 @@ void Session::open(const OpenOpts &o) {
   _s.adopt_device(std::move(dev));
   _chip = radio()->GetAdapterCaps().chip_name;
   radio()->InitWrite(selected(o.channel, o.bw, o.offset));
+  _bw = o.bw;
+  _offset = o.offset;
   // Before any streamer runs (host register traffic is only safe then). The 8822C reads it with an efuse
   // walk; devourer folds a failed walk into false.
   uint8_t m[6];
@@ -126,7 +128,19 @@ void Session::open(const OpenOpts &o) {
 }
 
 void Session::tune(int channel, int bw, int offset) {
+  _bw = _offset = -1; // (until it has gone through)
   radio()->SetMonitorChannel(selected(channel, bw, offset)); // (devourer re-latches the 8822B's RF18 on a width change: OpenIPC/devourer#582)
+  _bw = bw;
+  _offset = offset;
+}
+
+void Session::hop(int channel, int bw, int offset) {
+  if (bw != _bw || offset != _offset || !radio()->GetAdapterCaps().fastretune_ok)
+    return tune(channel, bw, offset);
+  _bw = _offset = -1;
+  radio()->FastRetune(static_cast<uint8_t>(channel), true);
+  _bw = bw;
+  _offset = offset;
 }
 
 } // namespace wsdr

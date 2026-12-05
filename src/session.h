@@ -91,6 +91,14 @@ public:
   std::string mac() const { return _mac; }
   // Retune via devourer (full SetMonitorChannel path). channel: the primary; offset as OpenOpts::offset.
   void tune(int channel, int bw = 20, int offset = 1);
+  // Retune for a sweep step: devourer's FastRetune when the width and the primary's offset stay as last
+  // tuned (it then rewrites only the hop's registers; on a band change it falls back to the full channel
+  // set itself), else tune(). MEASURED on the 8822B (fast-retune-probe, evidence/fast-retune/): 0.31 ms
+  // instead of 5.7 ms, floors within 0.12 dB of a full tune, 1000 steps without a fault. Only between
+  // stream runs: the stream's restart rewrites the IGI, which a hop that changes the AGC table (0x958)
+  // needs (without it the gain stays up to 3.8 dB off). The 8822C/E path is not measured: Receiver uses
+  // this on the 8822B only.
+  void hop(int channel, int bw, int offset);
 
 private:
   Logger_t _log;
@@ -99,6 +107,7 @@ private:
   bool _ss = false;
   std::string _chip;
   std::string _mac;
+  int _bw = -1, _offset = -1; // as last tuned (-1: unknown, after a tune that failed part-way)
 };
 
 } // namespace wsdr
