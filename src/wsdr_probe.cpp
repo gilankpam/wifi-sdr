@@ -27,6 +27,8 @@
 //       Run shipbench8822b.S: one bank's schedule of C2H packets (BYTES payload each, out of LA bank 0)
 //       with the CPU gathering GN samples of bank 1 to 4 B/sample while each packet is in flight. Times
 //       every step on the chip clock; checks every packet and the gathered words. LA stopped.
+//       --src 0xB87A8000 gathers from the shipped bank instead (checked too): FINDINGS "One master per
+//       ring bank" (the CPU's loads come back wrong while the packet is in flight).
 //   wsdr_probe regs --pid 0xb812 --dump PREFIX
 //       Dump MAC 0x000-0x7ff, 0x1000-0x17ff and 0xfe00-0xfe7f after bring-up (PREFIX-init.txt) and after
 //       the C2H RX-path setup (PREFIX-c2h.txt), in rtw88 debugfs mac_N layout, for register diffs.
@@ -721,7 +723,7 @@ int cmd_shipbench(Session &s, const Args &a) {
     if (st.bytes > 16383)
       throw std::runtime_error("shipbench: payload > 16383");
   const uint32_t reps = static_cast<uint32_t>(std::clamp(a.count > 0 ? a.count : 8, 1, 100000));
-  const uint32_t src = a.src ? a.src : 0xB87B0000u; // --src: read-latency tests only (the gather is not checked)
+  const uint32_t src = a.src ? a.src : 0xB87B0000u; // --src elsewhere than bank 0: read-latency tests (not checked)
   const uint32_t dst = a.dst ? a.dst : src;          // default: in place
   const size_t xfer = static_cast<size_t>(std::max(a.xfer, 512));
   InOrderReader rd(s.handle(), s.context(), a.depth, xfer);
@@ -838,21 +840,29 @@ int cmd_shipbench(Session &s, const Args &a) {
     tot.resize(std::clamp(done, 1u, 16u));
     std::sort(tot.begin(), tot.end());
     int gbad = -1, gfirst = -1;
-    if (gsum && !a.src && (dst >> 24) == 0xB8 && (dst != src || reps == 1)) { // in place, a second rep reads packed data
+    // --src in bank 0 (the bank the packets come from): checked against bank 0's own content
+    const bool src_b0 = src >= 0xB87A0000u && src + 8 * gsum <= 0xB87B0000u;
+    const auto want_g = [&](uint32_t i) {
+      uint32_t w = pat[2 * i];
+      if (src_b0)
+        std::memcpy(&w, b0.data() + (src - 0xB87A0000u) + 8 * i, 4);
+      return w;
+    };
+    if (gsum && (!a.src || src_b0) && (dst >> 24) == 0xB8 && (dst != src || reps == 1)) { // in place, a second rep reads packed data
       std::vector<uint32_t> got(gsum);
       r.sram_read(dst - 0xA0000000u, got.data(), got.size() * 4);
       gbad = 0;
       for (uint32_t i = 0; i < gsum; i++)
-        if (got[i] != pat[2 * i] && gbad++ == 0) {
+        if (got[i] != want_g(i) && gbad++ == 0) {
           gfirst = static_cast<int>(i);
-          std::fprintf(stderr, "shipbench: gather word %u: got 0x%08x want 0x%08x\n", i, got[i], pat[2 * i]);
+          std::fprintf(stderr, "shipbench: gather word %u: got 0x%08x want 0x%08x\n", i, got[i], want_g(i));
         }
     }
     if (gbad == 1 && gfirst >= 7) { // the same word again, in a short EP0 read where it is not the tail of a 64-byte packet
       uint32_t w[16];
       r.sram_read(dst - 0xA0000000u + static_cast<uint32_t>(gfirst) * 4 - 28, w, sizeof w);
       std::fprintf(stderr, "shipbench: word %d read again in the middle of a 64-byte read: 0x%08x\n", gfirst, w[7]);
-      if (w[7] == pat[2 * static_cast<size_t>(gfirst)])
+      if (w[7] == want_g(static_cast<uint32_t>(gfirst)))
         gbad = 0; // the memory is right; the first EP0 read was not
     }
     std::printf("{\"ev\":\"shipbench\",\"plan\":\"%s\",\"src\":\"0x%08x\",\"dst\":\"0x%08x\",\"xfer\":%zu,\"depth\":%d,\"reps\":%u,\"done\":%u,"

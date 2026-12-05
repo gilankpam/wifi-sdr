@@ -6,6 +6,15 @@ RTL8812BU. Starting point: 2.5 MS/s continuous is clean, **5 MS/s continuous fai
 `/tmp/review/wsdr_probe` (cross-built from this tree), each run under `flock /tmp/wsdr-dongle.lock`.
 Evidence: `evidence/usb2-ideas/`.
 
+> **Correction (2026-12-05, after building it): half-pack does not work in the real streamer.** The
+> timing below was measured with the C2H DMA reading bank 0 while the CPU gathered bank 1. The streamer
+> needs both in the same bank, and there the chip allows one master at a time: CPU loads from the bank
+> the DMA reads come back as the DMA's word (~7 % of them), CPU stores into it corrupt every packet
+> (FINDINGS "One master per ring bank", `evidence/usb2-ideas/halfpack-bank-conflict.txt`). Taking turns,
+> packing a sample costs the bank more time (257 ns) than shipping it raw (~191 ns on the Cardputer), so
+> idea 1 is dead and 5 MS/s continuous stays out of reach on the Cardputer. Idea 2 (the 5/10 MHz widths)
+> is unaffected.
+
 ## Result in one paragraph
 
 Two things work, and they add up. **(1) Half-pack on the chip:** the CPU packs half of each bank to
@@ -22,7 +31,7 @@ needs the CPU to pack a sample in under 100 ns and one bus read alone takes 150 
 
 | # | Idea | Verdict | Gain |
 |---|---|---|---|
-| 1 | Half-pack overlapped with the C2H DMA (idea 2) | **works, build it** | bank 1733 → 1308 µs on the Cardputer; 5 MS/s continuous with 19 % margin |
+| 1 | Half-pack overlapped with the C2H DMA (idea 2) | ~~works, build it~~ **dead** (see the correction above) | measured 1733 → 1308 µs a bank, but only with the DMA and the CPU in different banks |
 | 2 | 5 / 10 MHz widths as the anti-alias filter (idea 5) | **works, build it** (small) | clean ±2.5 MHz at 5 MS/s; at 2.5 MS/s 2 folds instead of 8. Quality, not rate |
 | 3 | Tolerate one late bank instead of restarting (new) | not built, cheap, recommended | a rare host stall costs 1.6 ms of samples, not a ~150 ms restart |
 | 4 | Transport tuning: transfer size, queue depth, 512-multiple packets, RX aggregation, no-wait requests, trailer merge (idea 1) | **dead** | best case ~35 µs of the 115 µs needed |
@@ -31,7 +40,7 @@ needs the CPU to pack a sample in under 100 ns and one bus read alone takes 150 
 | 7 | Raw-ADC dma 11 with two samples per word (idea 4) | **dead** | — |
 | 8 | Full on-chip pack / 10 MS/s over USB 2 | **dead** (confirmed) | — |
 
-## 1. Half-pack overlapped with the C2H DMA — works
+## 1. Half-pack overlapped with the C2H DMA — works in shipbench, not in the streamer (correction above)
 
 Tool: `wsdr_probe shipbench` + `src/fw/shipbench8822b.S` (new, uncommitted). `--plan BYTES:GN,...` is one
 bank's schedule: each step issues a C2H packet of BYTES payload out of LA bank 0 and, while it is in flight,

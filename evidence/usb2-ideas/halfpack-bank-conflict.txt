@@ -1,0 +1,67 @@
+# Half-pack on the real streamer: the C2H DMA and the CPU cannot share a ring bank (2026-12-05)
+#
+# Desktop, one RTL8812BU (0bda:b812); shipbench with MAC RX off (its default), LA stopped.
+# Same results with the adapter on USB 3 (bus 8 port 1) and switched to USB 2 (wsdr_usbmode --to 2,
+# bus 7 port 1, desktop xHCI). wsdr_probe from branch halfpack-5msps-wip (its shipbench is the one on
+# halfpack-5msps; its stream summary adds end/ship percentiles and the half-pack streamer).
+#
+# shipbench ships C2H packets out of LA bank 0 (TXFF 0x20000..0x2FFFF, CPU 0xB87A0000) while the CPU gathers
+# the low 32 bits of each 8-byte word from --src to --dst. The plan 16352:1536,16352:1536 ships bank 0
+# bytes [0, 32752) in two packets, each overlapped with a 1536-sample gather. --src 0xB87A8000 is bank 0
+# from byte 32768 on: the same bank as the packets, but bytes no packet carries. shipbench now checks a
+# gather from bank 0 against bank 0's own content (before: only the default source, bank 1).
+# Every packet is compared byte for byte on the host; the gathered words are read back over EP0.
+#
+# 1. control: gather bank 1 -> RX SRAM while bank 0 ships
+#    wsdr_probe shipbench --pid 0xb812 --plan 16352:1536,16352:1536 --count 200 --dst 0xB8702000
+# 2. gather from bank 0 (the shipped bank) -> RX SRAM while bank 0 ships
+#    ... --src 0xB87A8000 --dst 0xB8702000
+# 3. the same gather, then the packet (no overlap)
+#    ... --plan 0:1536,16352:0 --src 0xB87A8000 --dst 0xB8702000
+# 4. gather bank 1 -> bank 0 byte 32768 on (the shipped bank, outside the packets) while bank 0 ships
+#    ... --dst 0xB87A8000
+#
+#            packets ok/bad   gathered words wrong (of 3072; case 3: of 1536)
+#  case      USB 3     USB 2  USB 3   USB 2
+#  1         400/0     400/0  0       0
+#  2         400/0     400/0  206     237      <- CPU loads from the bank the DMA reads come back wrong
+#  3         200/0     200/0  0       0
+#  4         0/400     0/400  0       0        <- CPU stores into the bank the DMA reads corrupt every packet
+# (also, case 4 with --plan 16352:1536 and --dst 0xB87AC000 / 0xB87A8000 / 0xB87A6000 / 0xB87A4800:
+#  0 of 200 packets good each, the stores 4..48 KiB away from the packet's bytes; USB 3)
+#
+# Raw output, USB 3:
+"src":"0xb87b0000","dst":"0xb8702000","xfer":16384,"depth":16,"reps":200,"done":1,"ttot_last16_us":[791,791,792],"ttot_mean_us":791.1,"ttot_max_us":792,"limit_us":1618,"over_limit":0,"pkts_ok":400,"pkts_bad":0,"want":400,"xfers":400,"short":400,"zlp":0,"gather_bad":0,"gather_first_bad":-1}
+shipbench: gather word 1: got 0x24969368 want 0x8fafad1c
+"src":"0xb87a8000","dst":"0xb8702000","xfer":16384,"depth":16,"reps":200,"done":1,"ttot_last16_us":[790,791,792],"ttot_mean_us":791.1,"ttot_max_us":792,"limit_us":1618,"over_limit":0,"pkts_ok":400,"pkts_bad":0,"want":400,"xfers":400,"short":400,"zlp":0,"gather_bad":206,"gather_first_bad":1}
+"src":"0xb87a8000","dst":"0xb8702000","xfer":16384,"depth":16,"reps":200,"done":1,"ttot_last16_us":[434,439,439],"ttot_mean_us":436.9,"ttot_max_us":440,"limit_us":1618,"over_limit":0,"pkts_ok":200,"pkts_bad":0,"want":200,"xfers":200,"short":200,"zlp":0,"gather_bad":0,"gather_first_bad":-1}
+"src":"0xb87b0000","dst":"0xb87a8000","xfer":16384,"depth":16,"reps":200,"done":1,"ttot_last16_us":[789,789,790],"ttot_mean_us":789.2,"ttot_max_us":790,"limit_us":1618,"over_limit":0,"pkts_ok":0,"pkts_bad":400,"want":400,"xfers":400,"short":400,"zlp":0,"gather_bad":0,"gather_first_bad":-1}
+# Raw output, USB 2 (the "host readback ... word 13183" and "gather word 2927" lines are the EP0 read
+# glitch of ep0-read-glitch.txt: the desktop shows it too on USB 2, not on USB 3; the re-read clears 2927):
+shipbench: host readback of the source differs at word 13183 (sample 6591): got 0xc0faa43f want 0xeb81a43f
+shipbench: gather word 2927: got 0x554033f0 want 0x9a8033f0
+shipbench: word 2927 read again in the middle of a 64-byte read: 0x9a8033f0
+"src":"0xb87b0000","dst":"0xb8702000","xfer":16384,"depth":16,"reps":200,"done":1,"ttot_last16_us":[790,790,791],"ttot_mean_us":790.2,"ttot_max_us":791,"limit_us":1618,"over_limit":0,"pkts_ok":400,"pkts_bad":0,"want":400,"xfers":400,"short":400,"zlp":0,"gather_bad":0,"gather_first_bad":2927}
+shipbench: gather word 1: got 0x24969368 want 0x8fafad1c
+"src":"0xb87a8000","dst":"0xb8702000","xfer":16384,"depth":16,"reps":200,"done":1,"ttot_last16_us":[790,791,791],"ttot_mean_us":790.8,"ttot_max_us":791,"limit_us":1618,"over_limit":0,"pkts_ok":400,"pkts_bad":0,"want":400,"xfers":400,"short":400,"zlp":0,"gather_bad":237,"gather_first_bad":1}
+"src":"0xb87a8000","dst":"0xb8702000","xfer":16384,"depth":16,"reps":200,"done":1,"ttot_last16_us":[749,749,750],"ttot_mean_us":749.9,"ttot_max_us":760,"limit_us":1618,"over_limit":0,"pkts_ok":200,"pkts_bad":0,"want":200,"xfers":200,"short":200,"zlp":0,"gather_bad":0,"gather_first_bad":-1}
+"src":"0xb87b0000","dst":"0xb87a8000","xfer":16384,"depth":16,"reps":200,"done":1,"ttot_last16_us":[789,789,790],"ttot_mean_us":789.3,"ttot_max_us":790,"limit_us":1618,"over_limit":0,"pkts_ok":0,"pkts_bad":400,"want":400,"xfers":400,"short":400,"zlp":0,"gather_bad":0,"gather_first_bad":-1}
+#
+# The same in the half-pack streamer itself (streamhp8822b.S, branch halfpack-5msps-wip, LA stopped,
+# host-filled banks, every delivered byte compared with a model of the bank SRAM):
+#
+# a) first layout (the note's: packed in place in the bank while the raw packets ship from it):
+#    wsdr_probe stream --pid 0xb812 --rate 4 --seconds 3 --synthetic --halfpack     (USB 3)
+#    every bank bad; in the RAW half, ~1 sample in 30 is a copy of the sample before it (e.g. sample 21 =
+#    sample 20): the in-place stores corrupt the DMA's reads, as case 4.
+# b) packed to RX SRAM 0x2018 during the raw packets, the rest in place while that packet ships:
+#    the raw half is now exact, but ~200 of the 3072 samples packed during the raw packets are wrong, each
+#    the low word of the sample the DMA was reading at that moment (packed sample i <- bank sample ~13 i on
+#    USB 3, ~2 i on USB 2: the DMA's own pace):
+#      USB 3: bank 0 nbad 214, bank 1 nbad 203; P1 <- sample 10, P8 <- 41, P9 <- 50, P10 <- 74 ...
+#      USB 2: bank 0 nbad 190, bank 1 nbad 216; P1 <- sample 10, P2 <- 16, P8 <- 30, P20 <- 54 ...
+#    Timing of that schedule (synthetic, so no ADC): a bank in 1073 us (p99 1077) on USB 3 (CPU-bound) and
+#    1170 us (p99 1188, max 1190) on the desktop's USB 2, against 1465 us (p99 1474) for today's raw
+#    streamer on the same USB 2 port (live, 20 s, 12207 banks, 0 stale):
+{"ev":"stream","ok":1,"synthetic":0,"rate_sel":4,"fs":5000000,"channel":36,"banks":12207,"samples":99999744,"stream_s":20.000,"wall_s":20.078,"mbps_wire":39.84,"strays":0,"start_retries":0,"stale":0,"pattern_bad":0,"late_max_us":0.8,"ship_max_us":1475.0,"end_max_us":1475.8,"budget_us":1618.4,"halfpack":0,"end_p50_us":1465.4,"end_p99_us":1474.6,"ship_p50_us":1465.0,"ship_p99_us":1474.0,"rms":32.1,"error":""}
+{"ev":"stream","ok":0,"synthetic":1,"rate_sel":4,"fs":5000000,"channel":36,"banks":3052,"samples":25001984,"stream_s":5.000,"wall_s":5.120,"mbps_wire":39.06,"strays":0,"start_retries":0,"stale":0,"pattern_bad":3052,"late_max_us":0.8,"ship_max_us":1189.0,"end_max_us":1189.8,"budget_us":1618.4,"halfpack":1,"end_p50_us":1170.4,"end_p99_us":1188.0,"ship_p50_us":1170.0,"ship_p99_us":1188.0,"rms":1664.8,"error":""}
