@@ -1,0 +1,30 @@
+# wsdr_probe stream --pid 0xb812 --channel 36 --bw 5 --rate 3 --seconds 10
+{"ev":"stream.tick","banks":305,"seq":304,"rms":73.5,"late_us":0.0,"ship_us":1699.0,"end_us":1699.0,"stale":0,"queued":1}
+{"ev":"stream.tick","banks":610,"seq":609,"rms":73.3,"late_us":0.0,"ship_us":1738.0,"end_us":1738.0,"stale":0,"queued":1}
+{"ev":"stream.tick","banks":915,"seq":914,"rms":72.8,"late_us":0.0,"ship_us":1687.0,"end_us":1687.0,"stale":0,"queued":1}
+{"ev":"stream.tick","banks":1220,"seq":1219,"rms":72.9,"late_us":0.0,"ship_us":1703.0,"end_us":1703.0,"stale":0,"queued":1}
+{"ev":"stream.tick","banks":1525,"seq":1524,"rms":73.1,"late_us":0.0,"ship_us":1732.0,"end_us":1732.0,"stale":0,"queued":1}
+{"ev":"stream.tick","banks":1830,"seq":1829,"rms":73.7,"late_us":0.0,"ship_us":1737.0,"end_us":1737.0,"stale":0,"queued":1}
+{"ev":"stream.tick","banks":2135,"seq":2134,"rms":73.0,"late_us":0.0,"ship_us":1697.0,"end_us":1697.0,"stale":0,"queued":1}
+{"ev":"stream.tick","banks":2440,"seq":2439,"rms":73.2,"late_us":0.0,"ship_us":1737.0,"end_us":1737.0,"stale":0,"queued":1}
+{"ev":"stream.tick","banks":2745,"seq":2744,"rms":72.8,"late_us":0.0,"ship_us":1742.0,"end_us":1742.0,"stale":0,"queued":1}
+{"ev":"stream.tick","banks":3050,"seq":3049,"rms":73.6,"late_us":0.0,"ship_us":1679.0,"end_us":1679.0,"stale":0,"queued":1}
+{"ev":"stream","ok":1,"synthetic":0,"rate_sel":3,"fs":2500000,"channel":36,"banks":3052,"samples":25001984,"stream_s":10.001,"wall_s":10.055,"mbps_wire":19.89,"strays":0,"start_retries":0,"stale":0,"pattern_bad":0,"late_max_us":0.8,"ship_max_us":2673.0,"end_max_us":2673.0,"budget_us":3256.8,"rms":73.3,"error":""}
+{"ev":"stream.done","alive":1}
+# wsdr_probe stream --pid 0xb812 --channel 36 --bw 5 --rate 2 --seconds 3
+{"ev":"stream","ok":0,"synthetic":0,"rate_sel":2,"fs":5000000,"channel":36,"banks":0,"samples":0,"stream_s":0.000,"wall_s":0.115,"mbps_wire":0.00,"strays":0,"start_retries":0,"stale":0,"pattern_bad":0,"late_max_us":0.0,"ship_max_us":0.0,"end_max_us":0.0,"budget_us":1618.4,"rms":0.0,"error":"deadline: bank 0 ended 1691.600000 us after due"}
+{"ev":"stream.done","alive":1}
+# wsdr_probe stream --pid 0xb812 --channel 36 --bw 6 --rate 4 --seconds 5
+{"ev":"stream.tick","banks":305,"seq":304,"rms":18.8,"late_us":0.0,"ship_us":1674.0,"end_us":1674.0,"stale":0,"queued":1}
+{"ev":"stream.tick","banks":610,"seq":609,"rms":18.6,"late_us":0.0,"ship_us":1690.0,"end_us":1690.0,"stale":0,"queued":1}
+{"ev":"stream.tick","banks":915,"seq":914,"rms":18.6,"late_us":0.0,"ship_us":1707.0,"end_us":1707.0,"stale":0,"queued":1}
+{"ev":"stream.tick","banks":1220,"seq":1219,"rms":37.4,"late_us":0.0,"ship_us":1690.0,"end_us":1690.0,"stale":0,"queued":1}
+{"ev":"stream.tick","banks":1525,"seq":1524,"rms":18.5,"late_us":0.0,"ship_us":1684.0,"end_us":1684.0,"stale":0,"queued":1}
+{"ev":"stream","ok":1,"synthetic":0,"rate_sel":4,"fs":2500000,"channel":36,"banks":1526,"samples":12500992,"stream_s":5.000,"wall_s":5.053,"mbps_wire":19.79,"strays":0,"start_retries":0,"stale":0,"pattern_bad":0,"late_max_us":0.8,"ship_max_us":1810.0,"end_max_us":1810.8,"budget_us":3256.8,"rms":23.5,"error":""}
+{"ev":"stream.done","alive":1}
+# wsdr_probe stream --pid 0xb812 --channel 36 --bw 5 --rate 2 --seconds 3 --gapped
+{"ev":"stream.tick","banks":250,"seq":249,"rms":18.4,"late_us":0.6,"ship_us":1686.0,"end_us":1686.6,"stale":0,"queued":1}
+{"ev":"stream.tick","banks":500,"seq":499,"rms":18.7,"late_us":0.6,"ship_us":1685.0,"end_us":1685.6,"stale":0,"queued":1}
+{"ev":"stream.tick","banks":750,"seq":749,"rms":18.4,"late_us":0.6,"ship_us":1713.0,"end_us":1713.6,"stale":0,"queued":1}
+{"ev":"stream","ok":1,"synthetic":0,"rate_sel":2,"fs":5000000,"channel":36,"banks":782,"samples":6406144,"stream_s":1.281,"wall_s":2.753,"mbps_wire":18.61,"strays":0,"start_retries":0,"stale":0,"pattern_bad":0,"late_max_us":0.6,"ship_max_us":1804.0,"end_max_us":1804.6,"budget_us":1618.4,"rms":20.6,"error":""}
+{"ev":"stream.done","alive":1}

@@ -32,6 +32,7 @@ struct StreamCfg {
   int depth = 32;          // bulk-IN transfers kept queued
   int guard_us = 20;       // ship a bank this long after the ADC is due to finish it (< 0: test only)
   bool gapped = false;     // capture one bank, stop, ship, re-arm (banks not contiguous)
+  int clk_shift = 0;       // the narrowband widths divide the LA clock: 1 at 10 MHz, 2 at 5 MHz (measured)
   unsigned pkt_timeout_ms = 200;
   // 8822B, continuous, la.igi >= 0: the stream follows this IGI while it runs, no restart (FINDINGS
   // "Gain changes while streaming"). Stream8822c ignores it.
@@ -71,7 +72,7 @@ public:
   static constexpr size_t kTrailerPayload = kPrefix + 16;
 
   Stream8822b(Session &s, const StreamCfg &c) : _s(s), _c(c) {}
-  double fs() const { return 80e6 / (1u << _c.la.rate_sel); }
+  double fs() const { return 80e6 / (1u << (_c.la.rate_sel + _c.clk_shift)); }
   double period_us() const { return kBankSamples / fs() * 1e6; }
   // Streams until on_bank returns false, stop is set, or a fault. bank points at kBankBytes bytes
   // (kBankSamples little-endian u64 LA words). Restores every register it touched.

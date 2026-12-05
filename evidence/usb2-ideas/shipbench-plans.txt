@@ -1,0 +1,20 @@
+# wsdr_probe shipbench --pid 0xb812 --plan 16352:0,16352:0,16352:0,16352:0,144:0 --count 16
+Aborted
+# wsdr_probe shipbench --pid 0xb812 --plan 16352:1536,16376:1536,12288:1024,4136:0 --count 1
+{"ev":"shipbench","plan":"16352:1536,16376:1536,12288:1024,4136:0","dst":"0xb87b0000","xfer":16384,"depth":16,"reps":1,"done":1,"ttot_us":[1318,1318,1318],"steps_last_rep":[{"bytes":16352,"gn":1536,"tg":394,"tp":396},{"bytes":16376,"gn":1536,"tg":790,"tp":852},{"bytes":12288,"gn":1024,"tg":1115,"tp":1183},{"bytes":4136,"gn":0,"tg":1184,"tp":1317}],"pkts_ok":4,"pkts_bad":0,"want":4,"xfers":5,"short":4,"zlp":0,"gather_bad":1,"gather_first_bad":2927}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --plan 16352:1536,16376:1536,12288:1024,4136:0 --count 16
+{"ev":"shipbench","plan":"16352:1536,16376:1536,12288:1024,4136:0","dst":"0xb87b0000","xfer":16384,"depth":16,"reps":16,"done":1,"ttot_us":[1317,1335,1352],"steps_last_rep":[{"bytes":16352,"gn":1536,"tg":394,"tp":416},{"bytes":16376,"gn":1536,"tg":810,"tp":873},{"bytes":12288,"gn":1024,"tg":1136,"tp":1215},{"bytes":4136,"gn":0,"tg":1215,"tp":1340}],"pkts_ok":64,"pkts_bad":0,"want":64,"xfers":80,"short":64,"zlp":0,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --plan 16352:1536,16376:1536,12288:1024,4136:0 --count 16 --dst 0xb8702000
+{"ev":"shipbench","plan":"16352:1536,16376:1536,12288:1024,4136:0","dst":"0xb8702000","xfer":16384,"depth":16,"reps":16,"done":1,"ttot_us":[1316,1334,1344],"steps_last_rep":[{"bytes":16352,"gn":1536,"tg":395,"tp":416},{"bytes":16376,"gn":1536,"tg":810,"tp":875},{"bytes":12288,"gn":1024,"tg":1139,"tp":1203},{"bytes":4136,"gn":0,"tg":1204,"tp":1327}],"pkts_ok":64,"pkts_bad":0,"want":64,"xfers":80,"short":64,"zlp":0,"gather_bad":1,"gather_first_bad":2927}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --plan 16352:1536,16376:1536,16368:0 --count 16
+{"ev":"shipbench","plan":"16352:1536,16376:1536,16368:0","dst":"0xb87b0000","xfer":16384,"depth":16,"reps":16,"done":1,"ttot_us":[1311,1363,1416],"steps_last_rep":[{"bytes":16352,"gn":1536,"tg":394,"tp":430},{"bytes":16376,"gn":1536,"tg":824,"tp":908},{"bytes":16368,"gn":0,"tg":909,"tp":1374}],"pkts_ok":48,"pkts_bad":0,"want":48,"xfers":80,"short":48,"zlp":0,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --plan 16352:1600,16376:1600,12800:896,3624:0 --count 16
+{"ev":"shipbench","plan":"16352:1600,16376:1600,12800:896,3624:0","dst":"0xb87b0000","xfer":16384,"depth":16,"reps":16,"done":1,"ttot_us":[1310,1333,1358],"steps_last_rep":[{"bytes":16352,"gn":1600,"tg":410,"tp":416},{"bytes":16376,"gn":1600,"tg":826,"tp":875},{"bytes":12800,"gn":896,"tg":1105,"tp":1226},{"bytes":3624,"gn":0,"tg":1226,"tp":1340}],"pkts_ok":64,"pkts_bad":0,"want":64,"xfers":80,"short":64,"zlp":0,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --plan 16352:1600,12264:1152,11008:1024,8200:440,1800:0 --count 16
+{"ev":"shipbench","plan":"16352:1600,12264:1152,11008:1024,8200:440,1800:0","dst":"0xb87b0000","xfer":16384,"depth":16,"reps":16,"done":1,"ttot_us":[1319,1351,1362],"steps_last_rep":[{"bytes":16352,"gn":1600,"tg":411,"tp":424},{"bytes":12264,"gn":1152,"tg":719,"tp":756},{"bytes":11008,"gn":1024,"tg":1019,"tp":1045},{"bytes":8200,"gn":440,"tg":1158,"tp":1279},{"bytes":1800,"gn":0,"tg":1280,"tp":1345}],"pkts_ok":80,"pkts_bad":0,"want":80,"xfers":80,"short":80,"zlp":0,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
