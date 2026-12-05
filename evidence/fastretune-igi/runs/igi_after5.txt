@@ -1,0 +1,36 @@
+CAP pass=0 mode=hop ch=36 floor_db=35.60
+CAP pass=0 mode=hop ch=52 floor_db=35.46
+CAP pass=0 mode=hop ch=100 floor_db=32.55
+CAP pass=0 mode=hop ch=149 floor_db=32.46
+CAP pass=0 mode=full ch=36 floor_db=35.38
+CAP pass=0 mode=full ch=52 floor_db=35.31
+CAP pass=0 mode=full ch=100 floor_db=31.63
+CAP pass=0 mode=full ch=149 floor_db=31.04
+CAP pass=1 mode=full ch=36 floor_db=33.16
+CAP pass=1 mode=full ch=52 floor_db=35.05
+CAP pass=1 mode=full ch=100 floor_db=32.59
+CAP pass=1 mode=full ch=149 floor_db=30.29
+CAP pass=1 mode=hop ch=36 floor_db=35.99
+CAP pass=1 mode=hop ch=52 floor_db=35.98
+CAP pass=1 mode=hop ch=100 floor_db=31.36
+CAP pass=1 mode=hop ch=149 floor_db=31.37
+CAP pass=2 mode=hop ch=36 floor_db=35.42
+CAP pass=2 mode=hop ch=52 floor_db=35.09
+CAP pass=2 mode=hop ch=100 floor_db=33.61
+CAP pass=2 mode=hop ch=149 floor_db=31.62
+CAP pass=2 mode=full ch=36 floor_db=35.41
+CAP pass=2 mode=full ch=52 floor_db=35.28
+CAP pass=2 mode=full ch=100 floor_db=33.90
+CAP pass=2 mode=full ch=149 floor_db=32.43
+CAP pass=3 mode=full ch=36 floor_db=35.46
+CAP pass=3 mode=full ch=52 floor_db=34.95
+CAP pass=3 mode=full ch=100 floor_db=34.09
+CAP pass=3 mode=full ch=149 floor_db=30.83
+CAP pass=3 mode=hop ch=36 floor_db=39.69
+CAP pass=3 mode=hop ch=52 floor_db=36.39
+CAP pass=3 mode=hop ch=100 floor_db=32.36
+CAP pass=3 mode=hop ch=149 floor_db=30.43
+DELTA ch=36 hop-full=+0.40 n=4/4
+DELTA ch=52 hop-full=+0.55 n=4/4
+DELTA ch=100 hop-full=-0.79 n=4/4
+DELTA ch=149 hop-full=+0.56 n=4/4

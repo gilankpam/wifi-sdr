@@ -1,0 +1,38 @@
+diff --git a/src/jaguar2/HalJaguar2.cpp b/src/jaguar2/HalJaguar2.cpp
+index 801f2d1..569e598 100644
+--- a/src/jaguar2/HalJaguar2.cpp
++++ b/src/jaguar2/HalJaguar2.cpp
+@@ -1666,14 +1666,17 @@ bool HalJaguar2::fast_retune(uint8_t channel, uint8_t bw,
+    * the AGC register differs (0x958[4:0] on 8822B, 0xc1c[11:8] on 8821C).
+    * Both are defined for every channel, as in the full path. */
+   const int agc_bucket = g2 ? 0 : agc_table_5g(cch);
++  bool agc_moved = false; /* 8822B: 0x958 now selects another AGC table */
+   if (agc_bucket != _last_agc_bucket) {
+     if (c8821) {
+       _cw_agc = (_cw_agc & ~0x00000F00u) |
+                 (static_cast<uint32_t>(agc_bucket) << 8);
+       _device.rtw_write32(0x0c1c, _cw_agc);
+     } else {
++      const uint32_t was = _cw_agc;
+       _cw_agc = (_cw_agc & ~0x1Fu) | static_cast<uint32_t>(agc_bucket);
+       _device.rtw_write32(0x0958, _cw_agc);
++      agc_moved = _cw_agc != was;
+     }
+     _last_agc_bucket = agc_bucket;
+   }
+@@ -1788,7 +1791,14 @@ bool HalJaguar2::fast_retune(uint8_t channel, uint8_t bw,
+    * receiver catches a parked beacon at the same per-dwell rate with and
+    * without the kick (8822BU/8821CU: identical medians, no decay over ~70
+    * kickless retunes), and hopping-TX delivery is unchanged. The kick was
+-   * >80% of the hop's USB round-trips. */
++   * >80% of the hop's USB round-trips.
++   * The one exception is the IGI toggle after a hop that moved the 8822B's
++   * AGC table (0x958): without it the RX gain stays off by up to 3.8 dB for
++   * the whole dwell (a beacon catch rate does not show it; a level does),
++   * and rewriting the same IGI does not re-latch it. Hops within one AGC
++   * table group skip it (tests/fastretune_igi_check.cpp, #ISSUE). */
++  if (agc_moved)
++    igi_toggle();
+ 
+   _last_tuned_ch = channel;
+   DVR_DEBUG(_logger, "Jaguar2: fast retune -> ch {} (central {}, RF18=0x{:05x})",

@@ -1,9 +1,18 @@
 # Draft issue for OpenIPC/devourer: FastRetune leaves the gain off after a hop that changes the AGC table (8822B)
 
-Status: **draft, not filed.** To file: open an issue at OpenIPC/devourer with the title and body below, then put
-its number here and in wsdr-studio `docs/MULTISTATION.md`. The fix it proposes is small enough to send as a PR
-with the issue (see "Proposed fix"). Evidence: wifi-sdr branch `fast-retune-probe` (3559d2b),
-`evidence/fast-retune/`, FINDINGS "Sweep steps in milliseconds".
+Status: **not filed: the bench check found no such bug in devourer** (2026-12-05,
+`evidence/fastretune-igi/`). Run against devourer's own `FastRetune`, with no wifi-sdr streamer:
+- **Settled, no offset:** from 2 ms after the hop to 100 ms, the floor matches a full `SetMonitorChannel` within
+  capture noise. At 20 ms, ch 36 / 52 / 100 / 149, three stock runs: −0.16 / +0.36 / −0.48 / −0.74,
+  +0.26 / +0.94 / −0.37 / −1.23, −0.04 / +0.57 / +0.64 / −0.42 dB.
+- **Right after the hop, a transient:** −3 to −7 dB on ch 36 and up to +14 dB on ch 100, gone by 2 ms.
+- **The proposed fix:** the IGI toggle when 0x958 changes. At 20 ms it changes nothing (−0.15 / −0.46 / −1.51 /
+  +1.25, +0.05 / −0.22 / −0.67 / −0.12, −0.48 / +0.23 / −1.93 / −0.14 dB). Right after the hop it does not
+  remove the transient reliably: one run of eight had −11 dB on ch 36.
+- **Where the offset comes from:** the 3.8 dB that lasted the whole dwell (below) was measured in wifi-sdr's
+  live-hop replica of FastRetune's writes (`wsdr_hop --mode live`). That replica needs the toggle; devourer's
+  FastRetune does not.
+- **The text below is kept as written,** for the live hop (MULTISTATION.md step 7).
 
 ---
 
