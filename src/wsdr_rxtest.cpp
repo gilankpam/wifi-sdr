@@ -85,6 +85,14 @@ int main(int argc, char **argv) {
     std::fprintf(stderr, "--dwell-ms must be > 0\n");
     return 2;
   }
+  if (grid_ms && swstep <= 0) {
+    std::fprintf(stderr, "--grid-ms needs --sweep\n");
+    return 2;
+  }
+  if (gap_ms < 0 || (gap_ms > 0 && !grid_ms)) {
+    std::fprintf(stderr, "--gap-ms must be >= 0, and needs --grid-ms\n");
+    return 2;
+  }
   if (grid_ms && grid_ms <= gap_ms + 50) {
     std::fprintf(stderr, "--grid-ms must be > --gap-ms + 50\n");
     return 2;

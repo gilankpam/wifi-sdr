@@ -37,8 +37,9 @@ struct StreamCfg {
   // "Gain changes while streaming"). Stream8822c ignores it.
   const std::atomic<int> *live_igi = nullptr;
   // 8822B: bulk-IN is drained this long after the transfers are posted, before the CPU starts. 30 ms
-  // after a bring-up; a sweep step needs 2 (MEASURED, fast-retune-probe: 1000 steps at 40 MS/s with
-  // FastRetune and no gap, 0 faults, no stray or stale banks). Stream8822c keeps 30.
+  // after a bring-up, a re-open or a fault; a sweep step after a clean one needs 2 (MEASURED, branch
+  // fast-retune-probe, PR #37: 1000 steps at 40 MS/s with FastRetune and no gap, 0 faults, no stray or
+  // stale banks). Stream8822c keeps 30.
   unsigned drain_ms = 30;
 };
 
