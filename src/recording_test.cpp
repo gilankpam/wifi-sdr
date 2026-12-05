@@ -247,6 +247,19 @@ void test_capture_clock() {
     worst = std::max(worst, std::abs(slow.stamp(arrival(cap, lat), end_us, guard) - (cap + lat)));
   }
   check("CaptureClock: a slow chip crystal is followed", worst < 1e-9, std::to_string(worst)); // (it drifts 205 us otherwise)
+  // a run's first bank read 1 ms late (the host still busy after the start): no stamp goes back, and the
+  // stamps are on the true capture times again within a few banks
+  CaptureClock late(bank, false);
+  double prev = -1, last_err = 1;
+  bool back = false;
+  for (int k = 0; k < 40; k++) {
+    const double t = late.stamp(arrival(t0 + k * bank, lat + (k == 0 ? 1e-3 : 0)), end_us, guard);
+    back = back || t <= prev;
+    prev = t;
+    last_err = std::abs(t - (t0 + k * bank + lat));
+  }
+  check("CaptureClock: a late first bank never makes a stamp go back", !back);
+  check("CaptureClock: ... and the stamps catch up", last_err < 1e-6, std::to_string(last_err));
   CaptureClock gapped(bank, true);
   check("CaptureClock: gapped banks keep their own stamp",
         std::abs(gapped.stamp(arrival(t0, 3e-3), end_us, guard) - (t0 + 3e-3)) < 1e-6 &&

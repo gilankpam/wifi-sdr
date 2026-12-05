@@ -1,0 +1,20 @@
+# wsdr_probe shipbench --pid 0xb812 --plan 0:1024 --dst 0x80208000
+shipbench: host readback of the source differs at word 13183 (sample 6591): got 0xc0faa43f want 0xeb81a43f
+{"ev":"shipbench","plan":"0:1024","src":"0xb87b0000","dst":"0x80208000","xfer":16384,"depth":16,"reps":8,"done":1,"ttot_last16_us":[175,175,176],"ttot_mean_us":175.4,"ttot_max_us":176,"limit_us":1618,"over_limit":0,"steps_last_rep":[{"bytes":0,"gn":1024,"tg":175,"tp":175}],"pkts_ok":0,"pkts_bad":0,"want":0,"xfers":0,"short":0,"zlp":0,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --plan 0:1024 --src 0xb8702000 --dst 0x80208000
+shipbench: host readback of the source differs at word 13183 (sample 6591): got 0xc0faa43f want 0xeb81a43f
+{"ev":"shipbench","plan":"0:1024","src":"0xb8702000","dst":"0x80208000","xfer":16384,"depth":16,"reps":8,"done":1,"ttot_last16_us":[175,176,176],"ttot_mean_us":175.5,"ttot_max_us":176,"limit_us":1618,"over_limit":0,"steps_last_rep":[{"bytes":0,"gn":1024,"tg":175,"tp":175}],"pkts_ok":0,"pkts_bad":0,"want":0,"xfers":0,"short":0,"zlp":0,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --plan 0:1024 --src 0x80204000 --dst 0x80208000
+shipbench: host readback of the source differs at word 13183 (sample 6591): got 0xc0faa43f want 0xeb81a43f
+{"ev":"shipbench","plan":"0:1024","src":"0x80204000","dst":"0x80208000","xfer":16384,"depth":16,"reps":8,"done":1,"ttot_last16_us":[47,47,48],"ttot_mean_us":47.4,"ttot_max_us":48,"limit_us":1618,"over_limit":0,"steps_last_rep":[{"bytes":0,"gn":1024,"tg":47,"tp":47}],"pkts_ok":0,"pkts_bad":0,"want":0,"xfers":0,"short":0,"zlp":0,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --plan 0:1024 --src 0x987b0000 --dst 0x80208000
+shipbench: host readback of the source differs at word 13183 (sample 6591): got 0xc0faa43f want 0xeb81a43f
+{"ev":"shipbench","plan":"0:1024","src":"0x987b0000","dst":"0x80208000","xfer":16384,"depth":16,"reps":8,"done":1,"ttot_last16_us":[175,175,176],"ttot_mean_us":175.4,"ttot_max_us":176,"limit_us":1618,"over_limit":0,"steps_last_rep":[{"bytes":0,"gn":1024,"tg":175,"tp":175}],"pkts_ok":0,"pkts_bad":0,"want":0,"xfers":0,"short":0,"zlp":0,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --plan 0:1024 --src 0xb8782000 --dst 0x80208000
+shipbench: host readback of the source differs at word 13183 (sample 6591): got 0xc0faa43f want 0xeb81a43f
+{"ev":"shipbench","plan":"0:1024","src":"0xb8782000","dst":"0x80208000","xfer":16384,"depth":16,"reps":8,"done":1,"ttot_last16_us":[175,175,176],"ttot_mean_us":175.4,"ttot_max_us":176,"limit_us":1618,"over_limit":0,"steps_last_rep":[{"bytes":0,"gn":1024,"tg":175,"tp":175}],"pkts_ok":0,"pkts_bad":0,"want":0,"xfers":0,"short":0,"zlp":0,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}

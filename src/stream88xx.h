@@ -39,13 +39,15 @@ struct StreamCfg {
   int depth = 32;          // bulk-IN transfers kept queued
   int guard_us = 20;       // ship a bank this long after the ADC is due to finish it (< 0: test only)
   bool gapped = false;     // capture one bank, stop, ship, re-arm (banks not contiguous)
+  int clk_shift = 0;       // the narrowband widths divide the LA clock: 1 at 10 MHz, 2 at 5 MHz (measured)
   unsigned pkt_timeout_ms = 200;
   // 8822B, continuous, la.igi >= 0: the stream follows this IGI while it runs, no restart (FINDINGS
   // "Gain changes while streaming"). Stream8822c ignores it.
   const std::atomic<int> *live_igi = nullptr;
   // 8822B: bulk-IN is drained this long after the transfers are posted, before the CPU starts. 30 ms
-  // after a bring-up; a sweep step needs 2 (MEASURED, fast-retune-probe: 1000 steps at 40 MS/s with
-  // FastRetune and no gap, 0 faults, no stray or stale banks). Stream8822c keeps 30.
+  // after a bring-up, a re-open or a fault; a sweep step after a clean one needs 2 (MEASURED, branch
+  // fast-retune-probe, PR #37: 1000 steps at 40 MS/s with FastRetune and no gap, 0 faults, no stray or
+  // stale banks). Stream8822c keeps 30.
   unsigned drain_ms = 30;
   // Experiments only (fast-retune-probe, src/wsdr_hop.cpp); both off by default.
   Marks *marks = nullptr;         // 8822B: timestamps of the start and stop phases
@@ -90,7 +92,7 @@ public:
   static constexpr size_t kTrailerPayload = kPrefix + 16;
 
   Stream8822b(Session &s, const StreamCfg &c) : _s(s), _c(c) {}
-  double fs() const { return 80e6 / (1u << _c.la.rate_sel); }
+  double fs() const { return 80e6 / (1u << (_c.la.rate_sel + _c.clk_shift)); }
   double period_us() const { return kBankSamples / fs() * 1e6; }
   // Streams until on_bank returns false, stop is set, or a fault. bank points at kBankBytes bytes
   // (kBankSamples little-endian u64 LA words). Restores every register it touched.

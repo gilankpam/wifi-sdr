@@ -1,0 +1,21 @@
+# wsdr_probe shipbench --pid 0xb812 --nreq 4 --xfer 32768
+shipbench: r10c 0000f5a0 r280 00002003 r290 0000000e
+shipbench: stray 15864 B: d2 0a c9 24 .. 57
+shipbench: stray 15352 B: a8 f6 f0 e7 .. ee
+{"ev":"shipbench","bytes":16352,"nreq":4,"gn":0,"dst":"0xb87b0000","nowait":0,"xfer":32768,"depth":16,"reps":8,"done":1,"tg_us":[0,0,1],"tp0_us":[394,443,443],"ttot_us":[1747,1750,1750],"pkts_ok":30,"pkts_bad":2,"want":32,"xfers":32,"short":32,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --nreq 4 --xfer 32768 --set 0x10c=0xf5a4
+shipbench: r10c 0000f5a4 r280 00002003 r290 0000000e
+shipbench: stray 15352 B: a8 f6 f0 e7 .. ee
+{"ev":"shipbench","bytes":16352,"nreq":4,"gn":0,"dst":"0xb87b0000","nowait":0,"xfer":32768,"depth":16,"reps":8,"done":1,"tg_us":[0,0,1],"tp0_us":[395,443,443],"ttot_us":[1738,1761,1795],"pkts_ok":31,"pkts_bad":1,"want":32,"xfers":32,"short":32,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --nreq 4 --xfer 32768 --set 0x10c=0xf5a4 --set 0x280=0xa0000a20
+shipbench: r10c 0000f5a4 r280 a0000a20 r290 0000000e
+shipbench: stray 15352 B: a8 f6 f0 e7 .. ee
+{"ev":"shipbench","bytes":16352,"nreq":4,"gn":0,"dst":"0xb87b0000","nowait":0,"xfer":32768,"depth":16,"reps":8,"done":1,"tg_us":[0,0,1],"tp0_us":[395,442,443],"ttot_us":[1747,1750,1750],"pkts_ok":31,"pkts_bad":1,"want":32,"xfers":32,"short":32,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}
+# wsdr_probe shipbench --pid 0xb812 --nreq 4 --xfer 32768 --set 0x10c=0xf5a4 --set 0x280=0xa000ff40
+shipbench: r10c 0000f5a4 r280 a000ff40 r290 0000000e
+shipbench: stray 15352 B: a8 f6 f0 e7 .. ee
+{"ev":"shipbench","bytes":16352,"nreq":4,"gn":0,"dst":"0xb87b0000","nowait":0,"xfer":32768,"depth":16,"reps":8,"done":1,"tg_us":[0,0,1],"tp0_us":[398,443,455],"ttot_us":[1749,1760,1807],"pkts_ok":31,"pkts_bad":1,"want":32,"xfers":32,"short":32,"gather_bad":-1,"gather_first_bad":-1}
+{"ev":"shipbench.done","alive":1}

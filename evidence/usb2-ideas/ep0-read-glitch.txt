@@ -1,0 +1,10 @@
+# EP0 SRAM reads on the Cardputer return 2 wrong bytes in some 64-byte packets (deterministic, data dependent):
+# bytes 62..63 of the packet come back as a copy of its bytes 2..3. Word 2927 of the gather target and word 13183 of
+# the source pattern both show it; the same word read again in the middle of a 64-byte read is correct, and the
+# same bytes shipped over C2H (bulk) are correct. So the chip memory is right and the EP0 read path is not.
+# wsdr_probe shipbench --pid 0xb812 --plan 0:4096 --count 1
+shipbench: host readback of the source differs at word 13183 (sample 6591): got 0xc0faa43f want 0xeb81a43f
+shipbench: gather word 2927: got 0x554033f0 want 0x9a8033f0
+shipbench: word 2927 read again in the middle of a 64-byte read: 0x9a8033f0
+{"ev":"shipbench","plan":"0:4096","dst":"0xb87b0000","xfer":16384,"depth":16,"reps":1,"done":1,"ttot_us":[1052,1052,1052],"steps_last_rep":[{"bytes":0,"gn":4096,"tg":1051,"tp":1051}],"pkts_ok":0,"pkts_bad":0,"want":0,"xfers":0,"short":0,"zlp":0,"gather_bad":0,"gather_first_bad":2927}
+{"ev":"shipbench.done","alive":1}

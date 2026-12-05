@@ -1,0 +1,24 @@
+Narrowband widths in wsdr::Receiver (RxSettings::narrow, default on; 8812BU below 20 MS/s), 2026-12-05.
+One 8812BU, desktop bus 8 (USB 3), fixed gain 30 dB unless noted, CCA off. wsdr_rxtest --dump: path A of
+the run as int16 I/Q; PSD 1024 bins, Hann, floor = median over bins (DC excluded) of the 10th-percentile.
+
+1. Floor, 5340 MHz, 3 s each (narrow: width 5 at 2.5 and 5 MS/s, width 10 at 10 MS/s; --wide20: width 20)
+   rate     narrow    wide20   delta    passband shape, narrow (8 segments, dB vs floor)
+   2.5 MS/s -22.32    -17.49   -4.84    -0.4 -0.0 +0.1 +0.1 +0.1 +0.2 -0.0 -0.3
+   5 MS/s   -22.28    -17.45   -4.83    +0.2 +0.2 -0.4 +0.1 +0.1 -0.4 +0.1 +0.2
+   10 MS/s  -19.57    -17.17   -2.39    +0.0 +0.2 -0.3 +0.2 +0.3 -0.3 +0.1 -0.1
+   (20 MHz -> 5 MHz: the folded +-9 MHz band against +-2.4 MHz; 20 -> 10: against +-4.4 MHz)
+
+2. Alias rejection with a real signal: the ch-36 access points (5170-5190 MHz), 5 MS/s, gain 20 dB, 4 s.
+   Frame power (256 samples, 51 us), DC removed; levels in dB of 12-bit units.
+   centre    mode    floor (p10)  p99 over floor  p99.9 over floor  p99 absolute
+   5165 MHz  narrow   9.50        17.63           21.91             27.1
+   5165 MHz  wide20  15.76        28.74           33.48             44.5   <- APs at +5..+25 MHz fold in
+   5180 MHz  narrow   9.37        36.09           43.29             45.5
+   5180 MHz  wide20  13.71        35.69           43.16             49.4
+   Beside the APs the 5 MHz width keeps ~17.4 dB (p99) / 17.8 dB (p99.9) of their energy out; on them the
+   bursts stand as far over the floor in both modes.
+
+3. Receiver paths, narrow: --sweep 5180e6:5320e6:20e6 at 5 MS/s, 150 ms dwell: 40 steps, 0 restarts.
+   2437 MHz at 2.5 MS/s: width 5, 2.48 MS/s, 0 restarts. 2437 MHz at 10 MS/s, retune to 5500 MHz: width 10
+   on 5500, 0 restarts. All runs: 0 restarts, msps 2.47 / 4.94-4.96 / 9.62-9.88.

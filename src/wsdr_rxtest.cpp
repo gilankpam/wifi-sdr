@@ -2,7 +2,7 @@
 // wsdr_rxtest — hardware check of wsdr::Receiver (the app-facing API):
 //   wsdr_rxtest --pid 0xb812|0xc812|0xa81a [--freq 5190e6] [--rate 1] [--seconds 10] [--retune 5230e6] [--gapped]
 //               [--sweep 5190e6:5830e6:40e6 --dwell-ms 280]   (--sweep replaces --retune)
-//               [--gain DB] [--gain-hop DB:MS]
+//               [--gain DB] [--gain-hop DB:MS] [--wide20] [--dump FILE]
 //   --gain-hop alternates the gain between --gain and DB every MS and prints, per stretch, the quietest
 //   bank's rms (path A, every 8th sample): on an 8812BU the level must follow with "restarts" at 0. At the
 //   end, per gain BankMeta::gain_db named (and -1: changing), the banks' rms on each path: min/median/p99/max.
@@ -11,6 +11,8 @@
 //   slot started (min/median/max), the time without samples between one step's last sample and the next
 //   one's first (dead: tune, restart and the wait for the slot), and the share of the slots listened to. --t0 S: the grid's start
 //   (UTC s; default the second after next): two processes given the same one step together.
+//   --wide20: the 20 MHz channel below 20 MS/s instead of the narrowband widths (RxSettings::narrow).
+//   --dump FILE: path A of the first stream run as int16 I/Q pairs (up to --seconds, at most 60 s), for a PSD.
 //   --gapped allows rates the link cannot stream (RxSettings::allow_gapped), e.g. --rate 0 (80 MS/s).
 // Opens the adapter, streams, optionally retunes half-way, and prints status JSON once a second plus a
 // summary: banks, restarts, settings generations seen, the capture time stamps (BankMeta::t_utc: largest
@@ -47,6 +49,7 @@ int main(int argc, char **argv) {
   int hop_ms = 0;
   int bus = -1;
   std::string port;
+  std::string dump;
   for (int i = 1; i < argc; i++) {
     std::string k = argv[i];
     const char *v = i + 1 < argc ? argv[i + 1] : "0";
@@ -77,12 +80,22 @@ int main(int argc, char **argv) {
     else if (k == "--gap-ms") gap_ms = std::strtod(v, nullptr), i++;
     else if (k == "--agc") set.agc = true;
     else if (k == "--gapped") set.allow_gapped = true;
+    else if (k == "--wide20") set.narrow = false;
+    else if (k == "--dump") dump = v, i++;
     else if (k == "--bus") bus = std::atoi(v), i++;
     else if (k == "--port") port = v, i++;
     else { std::fprintf(stderr, "unknown arg %s\n", k.c_str()); return 2; }
   }
   if (dwell_ms <= 0) {
     std::fprintf(stderr, "--dwell-ms must be > 0\n");
+    return 2;
+  }
+  if (grid_ms && swstep <= 0) {
+    std::fprintf(stderr, "--grid-ms needs --sweep\n");
+    return 2;
+  }
+  if (gap_ms < 0 || (gap_ms > 0 && !grid_ms)) {
+    std::fprintf(stderr, "--gap-ms must be >= 0, and needs --grid-ms\n");
     return 2;
   }
   if (grid_ms && grid_ms <= gap_ms + 50) {
@@ -139,6 +152,11 @@ int main(int argc, char **argv) {
     if (step_first > 0)
       listened.push_back((step_last - step_first) / grid.period_s);
   };
+  std::vector<int16_t> iq; // --dump: the first run's path A (the sink thread fills it, until it is full)
+  uint32_t dump_gen = 0;
+  BankMeta dump_meta; // the dumped run's own centre and rate (a retune or sweep moves the receiver on)
+  if (!dump.empty()) // (at most 60 s of it)
+    iq.reserve(static_cast<size_t>(std::min(seconds, 60.0) * Receiver::rate_of(set.rate_sel)) * 2);
   rx.start([&](const uint8_t *bank, size_t n, const BankMeta &m) {
     const auto t = clk::now();
     std::memcpy(copy, bank, n); // what a real consumer does: copy, nothing else
@@ -176,6 +194,17 @@ int main(int argc, char **argv) {
       step_last = m.t_utc + bank_s;
     }
     stamp_gen = m.gen;
+    if (!dump.empty() && (dump_gen == 0 || dump_gen == m.gen) && iq.size() + n / 4 <= iq.capacity()) {
+      if (dump_gen == 0)
+        dump_meta = m;
+      dump_gen = m.gen;
+      for (size_t i = 0; i < n; i += 8) {
+        uint64_t w;
+        std::memcpy(&w, bank + i, 8);
+        iq.push_back(static_cast<int16_t>(la_i(w)));
+        iq.push_back(static_cast<int16_t>(la_q(w)));
+      }
+    }
     if (m.gen != last_gen.exchange(m.gen))
       gens++;
     banks++;
@@ -255,6 +284,15 @@ int main(int argc, char **argv) {
   }
   const double el = std::chrono::duration<double>(clk::now() - t0).count();
   rx.stop();
+  if (!dump.empty()) {
+    FILE *f = std::fopen(dump.c_str(), "wb");
+    if (!f || std::fwrite(iq.data(), 2, iq.size(), f) != iq.size())
+      std::fprintf(stderr, "cannot write %s\n", dump.c_str());
+    if (f)
+      std::fclose(f);
+    std::printf("{\"ev\":\"dump\",\"file\":\"%s\",\"samples\":%zu,\"fs\":%.0f,\"centre\":%.0f}\n", dump.c_str(),
+                iq.size() / 2, dump_meta.fs, dump_meta.centre_hz);
+  }
   const RxStatus st = rx.status();
   // percentile p of a sorted list
   const auto pc = [](const std::vector<double> &v, double p) { return v.empty() ? 0 : v[(v.size() - 1) * p]; };

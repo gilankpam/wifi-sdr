@@ -261,6 +261,8 @@ int64_t SweepGrid::slot_at(double utc, double gap_s, double min_listen_s, double
 static constexpr double kGridMinListen = 0.05;
 
 void Receiver::sweep(const std::vector<double> &centres, double dwell_s, double gap_s, SweepGrid grid) {
+  if (gap_s < 0)
+    throw std::invalid_argument("sweep: the gap must be >= 0");
   if (grid.period_s > 0 && grid.period_s <= gap_s + kGridMinListen)
     throw std::invalid_argument("sweep grid: the period must be longer than the gap + 50 ms");
   {
@@ -311,6 +313,9 @@ void Receiver::worker() {
   } done{this};
   uint64_t seq = 0;
   int consecutive_faults = 0;
+  // the last run ended a sweep step cleanly: the next step may drain for 2 ms (StreamCfg::drain_ms);
+  // after a start, a re-open, a fault or a settings change it drains the full 30
+  bool warm = false;
   unsigned short_depth = 0; // the last shortfall of posted transfers reported
   while (_active) {
     // Let a burst of setter calls settle before restarting.
@@ -401,10 +406,11 @@ void Receiver::worker() {
         continue; // stopped or changed while waiting: take the slot again from the top
     }
     StreamCfg c;
-    c.la.rate_sel = cur.rate_sel;
+    c.clk_shift = clk_shift(width);
+    c.la.rate_sel = cur.rate_sel - c.clk_shift;
     // >= 20 MS/s needs ~13 ms of posted URBs; the 8812CU wants ~100 ms (FINDINGS §4)
     c.depth = cur.depth > 0 ? std::min(cur.depth, 1024) : _caps.cu || cur.rate_sel <= 2 ? 256 : 64;
-    if (step >= 0) // a sweep step's restart (8822B; StreamCfg::drain_ms)
+    if (step >= 0 && warm) // a sweep step's restart after a clean one (8822B; StreamCfg::drain_ms)
       c.drain_ms = 2;
     c.la.igi = cur.agc ? -1 : igi_for(cur.gain_db, _caps.cu);
     c.la.no_cca = !cur.agc;
@@ -455,6 +461,8 @@ void Receiver::worker() {
       meta.t_utc = cclock.stamp(utc_now(), bi.end_us, c.guard_us);
       if (grid && meta.t_utc >= slot_end) { // captured after the step's slot: not this step's (a late start)
         step_done = true;
+        std::lock_guard<std::mutex> l(_m);
+        _st.late_steps++;
         return false;
       }
       meta.seq = seq++;
@@ -486,6 +494,7 @@ void Receiver::worker() {
     } catch (const std::exception &e) {
       ss.error = e.what();
     }
+    warm = step_done && ss.error.empty() && !_restart;
     if (ss.depth && ss.depth < static_cast<unsigned>(c.depth) && ss.depth != short_depth) {
       short_depth = ss.depth;
       std::fprintf(stderr, "receiver: usbfs memory ran short, %u of %d bulk-IN transfers posted (usbcore.usbfs_memory_mb)\n",

@@ -47,6 +47,9 @@ struct RxSettings {
                         // 40 MHz channel, with devourer's BW20 DFIR (+-10 MHz): at 20 MHz width the OFDM
                         // CCA/AGC freezes the LA in 120-sample runs (~7000/s with a strong analog FPV signal;
                         // 0 at 40 MHz width or with CCA off, measured)
+  bool narrow = true;   // 8812BU below 20 MS/s: a 10 MHz channel at 10 MS/s and a 5 MHz one at 5 and 2.5 MS/s
+                        // (devourer's narrowband re-clock divides the baseband and the LA clock by 2 / 4: the
+                        // width is the anti-alias filter). false: a 20 MHz channel, folded 2 / 4 / 8 times
   bool agc = false;     // true: chip AGC; false: fixed gain (OFDM CCA off, IGI pinned)
   double gain_db = 30;
   bool allow_gapped = false; // rate_sel below min_rate_sel streams gapped (see BankMeta::gapped)
@@ -104,7 +107,9 @@ double utc_now();
 // transfers, ~13 ms at 40 MS/s), which only ever makes a stamp late. In a continuous run the banks are
 // back to back, so bank k is stamped anchor + k * bank_s, the anchor being the least delayed bank's raw
 // stamp so far (allowed to rise 100 ppm a bank, for the chip's crystal running slow against the host's
-// clock). A gapped run's banks are separate captures: each keeps its raw stamp.
+// clock). A stamp never goes back: while the anchor settles (a run's first banks may be read late, so
+// it drops), each is at least half a bank after the one before, so the stamps catch up within a few
+// banks. A gapped run's banks are separate captures: each keeps its raw stamp.
 class CaptureClock {
 public:
   CaptureClock(double bank_s, bool gapped) : _bank_s(bank_s), _gapped(gapped) {}
@@ -118,14 +123,18 @@ public:
                    // double holds at 1.7e9 s)
     const double off = raw - _base - static_cast<double>(_k) * _bank_s;
     _anchor = _k == 0 ? 0 : std::min(_anchor + _bank_s * 1e-4, off);
-    return _base + (_anchor + static_cast<double>(_k++) * _bank_s);
+    double t = _anchor + static_cast<double>(_k) * _bank_s;
+    if (_k++ > 0)
+      t = std::max(t, _prev + _bank_s / 2);
+    _prev = t;
+    return _base + t;
   }
 
 private:
   double _bank_s;
   bool _gapped;
   uint64_t _k = 0;
-  double _base = 0, _anchor = 0;
+  double _base = 0, _anchor = 0, _prev = 0; // (_prev: the last stamp, relative to _base)
 };
 
 // A sweep on a shared clock (Receiver::sweep): slot n of the grid is [t0_utc + n*period_s, + period_s)
@@ -160,6 +169,9 @@ struct RxStatus {
   bool gapped = false;   // the current run is gapped (BankMeta::gapped)
   unsigned start_retries = 0; // stream starts repeated because the first packet never came (issue #2)
   uint64_t reopens = 0;  // in-place re-opens after restarts kept failing
+  // grid sweep steps whose first bank came after their slot had ended (restart slower than the slot's
+  // listening time): dropped, the next slot taken; a count that keeps rising means a period too short
+  uint64_t late_steps = 0;
   int step = -1;         // sweep step of the current run (-1: not sweeping)
   uint32_t pass = 0;     // its sweep pass
 };
@@ -196,7 +208,7 @@ public:
   // list starts again at step 0, pass 0. A set() that changes the hardware restarts the current step.
   // On the 8812BU a step retunes with FastRetune where the width stays (Session::hop) and restarts with a
   // 2 ms drain (StreamCfg::drain_ms): about 21 ms without listening per step at 40 MS/s instead of ~86
-  // (MEASURED, fast-retune-probe, USB 3 on a good port, no gap: evidence/fast-retune/).
+  // (MEASURED, USB 3 on a good port, no gap: evidence/fast-retune/ on branch fast-retune-probe, PR #37).
   // gap_s: a pause with the chip idle between steps, on top of that. Back-to-back runs stalled the
   // 8812BU's RX DMA more often on one host port (LOG 2026-11-22: 5 stalls in 5 min without a gap, 2 with
   // 30 ms; that port is a known bad one); on a good port 1000 steps without a gap ran without a fault.
@@ -211,10 +223,15 @@ public:
 
   // Pure helpers (also used by tests and UIs).
   static double rate_of(int rate_sel) { return 80e6 / (1 << rate_sel); }
+  // How many times a channel width divides the LA clock (FINDINGS "USB 2 bandwidth"; 8822B): 1 at 10 MHz,
+  // 2 at 5 MHz. The LA's own rate_sel is then rate_sel - this.
+  static int clk_shift(int width) { return width == 5 ? 2 : width == 10 ? 1 : 0; }
   static int width_of(const RxSettings &s, bool cu) {
     if (s.rate_sel == 0 && !cu)
       return 80;
-    if (!s.wide || s.rate_sel > 2)
+    if (s.rate_sel > 2)
+      return cu || !s.narrow ? 20 : s.rate_sel == 3 ? 10 : 5;
+    if (!s.wide)
       return 20;
     // 8812BU at 20 MS/s: 40 MHz too, but not at the ends of 5 GHz, where the 40 MHz centres stop 10 MHz
     // short (18/231 against 16/233) and would leave the frequency at or past fs/2
