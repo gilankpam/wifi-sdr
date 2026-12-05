@@ -96,6 +96,12 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
   std::vector<uint8_t> bank(kBankBytes);
   bool seen[2] = {false, false};
   const auto t0 = clk::now();
+  Marks *mk = _c.marks;
+  const auto mark = [&](Marks::tp Marks::*m) {
+    if (mk)
+      mk->*m = clk::now();
+  };
+  mark(&Marks::entered);
   // Live gain. While the streamer runs the chip executes most register writes with the data of the last
   // control-IN transfer instead of the data sent (MEASURED: a blind write landed about 1 time in 5), so a
   // write is preceded by a read of the wanted byte from the table (it lands as that byte either way) and
@@ -169,6 +175,7 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
   // The whole start sequence; repeatable (load() halts and platform-resets the CPU first).
   const auto start = [&](bool rxdma_cycle = false) {
     cpu.load(stream8822b_bin, stream8822b_bin_len);
+    mark(&Marks::loaded);
     // MEASURED (2026-11-30, USB 3, ~1 per 25-90 s at any rate): the MAC RX DMA can wedge mid-transfer;
     // bulk-IN then gets nothing, and a CPU reload does not bring it back (a re-open did). Cycling
     // RXDMA_EN (REG_CR bit 3) with the CPU halted does: 6 of 6 (`wsdr_probe stallfix`); HCI_RXDMA_EN
@@ -218,12 +225,19 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
       uint8_t tab[256];
       for (int i = 0; i < 256; i++)
         tab[i] = static_cast<uint8_t>(i);
+      if (!_c.tab_words.empty()) { // (same page, before the table: the table stays the last access)
+        if (_c.tab_words.size() > kTabWordsMax)
+          throw std::invalid_argument("tab_words: too many");
+        r.sram_write(kIgiTabOcp + (kTabWordsReg - kIgiTabReg), _c.tab_words.data(), _c.tab_words.size() * 4);
+      }
       r.sram_write(kIgiTabOcp, tab, sizeof tab);
     }
+    mark(&Marks::configured);
 
     rd.start();
     st.depth = static_cast<unsigned>(rd.depth());
     rd.drain(_c.drain_ms);
+    mark(&Marks::posted);
     cpu.start();
     // Now and then (~1 start in 30, issue #2) the CPU stalls at its first MAC-register access (the LA
     // arm) until the host itself reads the MAC block; a read of 0x0003 or 0x0080 does not release it.
@@ -234,6 +248,7 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
     const auto p0 = clk::now();
     while (r.r8(0x07C0) != 0xCB && clk::now() - p0 < std::chrono::milliseconds(1)) {
     }
+    mark(&Marks::armed);
   };
   // rd.next in slices of at most 20 ms, so that a stop request ends a long wait early.
   const auto next = [&](InOrderReader::Done &d, unsigned ms) {
@@ -285,6 +300,8 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
           throw std::runtime_error("no packet within timeout (bank " + std::to_string(seq) + " part " +
                                    std::to_string(part) + ")" + why);
         }
+        if (seq == 0 && part == 0)
+          mark(&Marks::first_pkt);
         if (d.status != LIBUSB_TRANSFER_COMPLETED)
           throw std::runtime_error("bulk-IN status " + std::to_string(d.status));
         const bool c2h = d.len >= 24 && (d.data[11] & 0x10);
@@ -357,14 +374,18 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
     st.error = e.what();
   }
   st.wall_s = std::chrono::duration<double>(clk::now() - t0).count();
+  mark(&Marks::stopping);
   try {
     cpu.halt();
   } catch (...) {
   }
+  mark(&Marks::halted);
   rd.stop();
+  mark(&Marks::cancelled);
   la.restore();
   if (rx)
     rx->restore();
+  mark(&Marks::restored);
   return st;
 }
 

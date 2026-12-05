@@ -1,0 +1,27 @@
+full40: n 199 dead median 86.0 p95 87.7 ms, faults 0, cross 0
+full20: n 199 dead median 91.8 p95 92.8 ms, faults 0, cross 0
+fast40: n 999 dead median 80.8 p95 82.2 ms, faults 0, cross 0
+fast20: n 199 dead median 86.6 p95 87.6 ms, faults 0, cross 0
+fastd40: n 999 dead median 21.2 p95 22.7 ms, faults 0, cross 0
+fastd20: n 199 dead median 27.1 p95 28.4 ms, faults 0, cross 0
+fastt40: n 999 dead median 11.5 p95 12.0 ms, faults 7, cross 0
+fastt20: n 199 dead median 11.7 p95 12.1 ms, faults 0, cross 0
+live40: n 414 dead (hop banks) median 4.92 p95 5.53 max 5.53 ms, error 'read 0x00002c60 failed: LIBUSB_ERROR_PIPE', usb_errors -, end_max 181.8
+live40b: n 1000 dead (hop banks) median 5.22 p95 5.53 max 5.53 ms, error '', usb_errors 0, end_max 181.8
+live20: n 1000 dead (hop banks) median 3.48 p95 3.69 max 3.69 ms, error '', usb_errors -, end_max 180.8
+st20_live: n 80 dead (hop banks) median 3.69 p95 3.69 max 3.69 ms, error '', usb_errors 0, end_max 179.8
+st40_live: n 80 dead (hop banks) median 5.22 p95 5.53 max 5.53 ms, error '', usb_errors 0, end_max 181.8
+x40_full: n 99 dead median 88.7 p95 106.9 ms, faults 0, cross 99
+x40_fast: n 99 dead median 91.1 p95 107.2 ms, faults 0, cross 99
+x40_fastt: n 99 dead median 18.3 p95 37.8 ms, faults 0, cross 99
+il20 fast-full ch36: +0.07 ch52: -0.07 ch100: +0.03 ch149: +0.05
+il20 live-full ch36: +0.04 ch52: +0.01 ch100: +0.10 ch149: -0.00
+mix40 ch36: fast-full -0.00 (n 30/30) ch52: fast-full -0.03 (n 30/30) ch100: fast-full +0.01 (n 30/30) ch149: fast-full +0.12 (n 30/30)
+mix20 ch36: fast-full -0.09 (n 30/30) ch52: fast-full -0.01 (n 30/30) ch100: fast-full -0.03 (n 30/30) ch149: fast-full +0.02 (n 30/30)
+mixd40 ch36: fast-full +0.01 (n 30/30) ch52: fast-full +0.03 (n 30/30) ch100: fast-full +0.05 (n 30/30) ch149: fast-full -0.07 (n 30/30)
+live 40 MS/s, interleaved runs (ab_*: 40 steps each, in this order: full1 live1 full2 live2 | k0 k1 full3 | k3 full4):
+  ab_live1 - ab_full1 (toggle every hop): ch36: +0.05 ch52: +0.00 ch100: +0.07 ch149: -0.00
+  ab_live2 - ab_full2 (toggle every hop): ch36: +0.02 ch52: +0.10 ch100: -0.03 ch149: +0.00
+  ab_k1 - ab_full3 (toggle when 0x958 changes): ch36: +0.05 ch52: -0.06 ch100: +0.21 ch149: -0.06
+  ab_k0 - ab_full3 (no toggle): ch36: -3.66 ch52: -3.78 ch100: +3.79 ch149: -0.18
+  ab_k3 - ab_full4 (plain IGI rewrite when 0x958 changes): ch36: -3.55 ch52: -3.69 ch100: +3.39 ch149: +0.12

@@ -104,7 +104,7 @@ git submodule update --init external/devourer   # pinned devourer; not --recursi
 cmake -S . -B build && cmake --build build -j
 ```
 
-This builds `wsdr_probe`, `wsdr_cu`, `wsdr_tcp`, `wsdr_rxtest`, `wsdr_usbmode`, `iqdsp_test` and `recording_test`
+This builds `wsdr_probe`, `wsdr_cu`, `wsdr_tcp`, `wsdr_rxtest`, `wsdr_usbmode`, `wsdr_hop` (sweep-step timing, FINDINGS), `iqdsp_test` and `recording_test`
 (offline: every recording format, written and read back). To use a devourer
 tree other than the submodule, pass `-DDEVOURER_DIR=/path/to/devourer`.
 
