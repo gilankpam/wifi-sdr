@@ -8,7 +8,8 @@
 //   end, per gain BankMeta::gain_db named (and -1: changing), the banks' rms on each path: min/median/p99/max.
 //   --grid-ms P (with --sweep): Receiver::sweep on a UTC grid of P ms (SweepGrid, gap 30 ms) instead of set()
 //   per dwell; the summary's "grid" says how late each step's first sample was after its slot started
-//   (median/max) and the share of the slots listened to (first sample to last).
+//   (median/max) and the share of the slots listened to (first sample to last). --t0 S: the grid's start
+//   (UTC s; default the second after next): two processes given the same one step together.
 //   --gapped allows rates the link cannot stream (RxSettings::allow_gapped), e.g. --rate 0 (80 MS/s).
 // Opens the adapter, streams, optionally retunes half-way, and prints status JSON once a second plus a
 // summary: banks, restarts, settings generations seen, the capture time stamps (BankMeta::t_mono: largest
@@ -39,6 +40,7 @@ int main(int argc, char **argv) {
   set.rate_sel = 5;
   double seconds = 10, retune = 0, sw0 = 0, sw1 = 0, swstep = 0;
   int dwell_ms = 280, grid_ms = 0;
+  double grid_t0 = 0;
   double hop_db = -1;
   int hop_ms = 0;
   int bus = -1;
@@ -69,6 +71,7 @@ int main(int argc, char **argv) {
     }
     else if (k == "--dwell-ms") dwell_ms = std::atoi(v), i++;
     else if (k == "--grid-ms") grid_ms = std::atoi(v), i++;
+    else if (k == "--t0") grid_t0 = std::strtod(v, nullptr), i++;
     else if (k == "--agc") set.agc = true;
     else if (k == "--gapped") set.allow_gapped = true;
     else if (k == "--bus") bus = std::atoi(v), i++;
@@ -117,7 +120,7 @@ int main(int argc, char **argv) {
   for (double f = sw0; swstep > 0 && f <= sw1 + 1; f += swstep)
     centres.push_back(f);
   const double utc0 = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
-  const SweepGrid grid{std::floor(utc0) + 2, grid_ms / 1e3};
+  const SweepGrid grid{grid_t0 > 0 ? grid_t0 : std::floor(utc0) + 2, grid_ms / 1e3};
   std::vector<double> late, listened;
   double step_first = 0, step_last = 0;
   uint32_t step_gen = 0;
