@@ -15,14 +15,8 @@ namespace wsdr {
 
 using clk = std::chrono::steady_clock;
 
-// BankMeta::t_utc / t_mono of a bank delivered now. end_us: the chip's time from the bank being complete
-// to its last packet (BankInfo::end_us; a value outside [0, 1 s] is not trusted and counts as 0).
-static void stamp_capture(BankMeta &m, const BankInfo &bi, double bank_s) {
-  const double utc = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
-  const double mono = std::chrono::duration<double>(clk::now().time_since_epoch()).count();
-  const double back = (bi.end_us >= 0 && bi.end_us <= 1e6 ? bi.end_us * 1e-6 : 0) + bank_s;
-  m.t_utc = utc - back;
-  m.t_mono = mono - back;
+double utc_now() {
+  return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
 }
 
 const char *rx_state_name(RxState s) {
@@ -263,10 +257,6 @@ int64_t SweepGrid::slot_at(double utc, double gap_s, double min_listen_s, double
   return n + 1;
 }
 
-static double utc_now() {
-  return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
-}
-
 // A grid step needs at least this much of its slot to listen (else it waits for the next slot).
 static constexpr double kGridMinListen = 0.05;
 
@@ -342,12 +332,14 @@ void Receiver::worker() {
     int step = -1; // sweep step of this run
     uint32_t pass = 0, sweep_id = 0;
     double dwell_s = 0, gap_s = 0;
-    double slot_start = 0, slot_end = 0; // grid: when this step starts streaming, and stops (UTC); 0: no grid
+    bool grid = false;
+    double slot_start = 0, slot_end = 0; // grid: when this step starts streaming, and stops listening (UTC)
     {
       std::lock_guard<std::mutex> l(_m);
       cur = _set;
       if (!_sweep.empty()) {
         if (_grid.period_s > 0) {
+          grid = true;
           const int64_t n = _grid.slot_at(utc_now(), _gap_s, kGridMinListen, &slot_start);
           const auto len = static_cast<int64_t>(_sweep.size());
           _sweep_step = static_cast<size_t>(n % len);
@@ -393,7 +385,7 @@ void Receiver::worker() {
       std::this_thread::sleep_for(std::chrono::milliseconds(200));
       continue;
     }
-    if (slot_start > 0) { // grid: tuned in the idle time before the slot; stream from its start
+    if (grid) { // grid: tuned in the idle time before the slot; stream from its start
       bool waited = true;
       for (double left; (left = slot_start - utc_now()) > 0;) {
         if (!_active || _restart) {
@@ -442,7 +434,9 @@ void Receiver::worker() {
     bool clean_start = false;
     // A sweep step ends once dwell_s of samples has been delivered (gapped: of wall time, as its banks
     // are separate captures).
-    const double dwell_banks = std::ceil(dwell_s * fs / (Stream8822b::kBankBytes / 8.0));
+    const double bank_s = Stream8822b::kBankSamples / fs;
+    const double dwell_banks = std::ceil(dwell_s / bank_s);
+    CaptureClock cclock(bank_s, c.gapped);
     uint64_t run_banks = 0;
     clk::time_point run_t0{};
     bool step_done = false;
@@ -453,8 +447,12 @@ void Receiver::worker() {
         std::lock_guard<std::mutex> l(_m);
         _st.error.clear();
       }
+      meta.t_utc = cclock.stamp(utc_now(), bi.end_us, c.guard_us);
+      if (grid && meta.t_utc >= slot_end) { // captured after the step's slot: not this step's (a late start)
+        step_done = true;
+        return false;
+      }
       meta.seq = seq++;
-      stamp_capture(meta, bi, Stream8822b::kBankSamples / fs);
       meta.gain_db = bi.igi < 0 ? -1 : gain_of(bi.igi, _caps.cu);
       {
         std::lock_guard<std::mutex> l(_m);
@@ -467,8 +465,8 @@ void Receiver::worker() {
       if (step >= 0) {
         if (run_banks++ == 0)
           run_t0 = clk::now();
-        if (slot_end > 0) // grid: until the slot's listening time is over (the bank's last sample)
-          step_done = meta.t_utc + Stream8822b::kBankSamples / fs >= slot_end;
+        if (grid) // until the slot's listening time is over (the bank's last sample)
+          step_done = meta.t_utc + bank_s >= slot_end;
         else
           step_done = c.gapped ? clk::now() - run_t0 >= std::chrono::duration<double>(dwell_s)
                                : static_cast<double>(run_banks) >= dwell_banks;
@@ -491,12 +489,12 @@ void Receiver::worker() {
     {
       std::lock_guard<std::mutex> l(_m);
       _st.start_retries += ss.start_retries;
-      if (step_done && slot_end == 0 && _sweep_id == sweep_id && !_sweep.empty() && ++_sweep_step >= _sweep.size()) {
+      if (step_done && !grid && _sweep_id == sweep_id && !_sweep.empty() && ++_sweep_step >= _sweep.size()) {
         _sweep_step = 0;
         _sweep_pass++;
       }
     }
-    if (step_done && slot_end == 0 && gap_s > 0 && !_restart && _active) // (grid: the gap is before the slot's end)
+    if (step_done && !grid && gap_s > 0 && !_restart && _active) // (grid: the gap is before the slot's end)
       std::this_thread::sleep_for(std::chrono::duration<double>(gap_s));
     if (step_done || ss.error.empty() || _restart || !_active)
       continue; // next sweep step, settings change or stop

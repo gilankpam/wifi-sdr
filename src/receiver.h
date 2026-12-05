@@ -89,21 +89,55 @@ struct BankMeta {
   double gain_db = -1;   // fixed gain this bank was captured at, as the chip has it (gain_step steps); < 0:
                          // chip AGC, or a gain change was under way (the 8812BU applies a gain change while
                          // it streams: see Receiver::set)
-  // When the bank's first sample was captured, on two clocks read together: t_utc (system clock, s since
-  // the Unix epoch: comparable between hosts as far as their clocks are synchronised, e.g. chrony) and
-  // t_mono (steady clock, s: never jumps, for intervals on this host). Host arrival time minus the chip's
-  // own measure of how long after the bank was complete it finished shipping, minus the bank's length:
-  // what remains is the USB completion latency (well under 1 ms).
-  double t_utc = 0, t_mono = 0;
+  // When the bank's first sample was captured (system clock, s since the Unix epoch: comparable between
+  // hosts as far as their clocks are synchronised, e.g. chrony). See CaptureClock.
+  double t_utc = 0;
+};
+
+// The system clock (s since the Unix epoch): what BankMeta::t_utc and SweepGrid are on.
+double utc_now();
+
+// BankMeta::t_utc of a run's banks. A bank's raw stamp is its host arrival time minus the chip's own
+// measure of how long after the bank was complete it finished shipping (BankInfo::end_us, from the
+// streamer's due time, which includes StreamCfg::guard_us), minus the bank's length. What is left in it is
+// the host's delay: USB completion, and any backlog of banks the host has not read yet (up to the posted
+// transfers, ~13 ms at 40 MS/s), which only ever makes a stamp late. In a continuous run the banks are
+// back to back, so bank k is stamped anchor + k * bank_s, the anchor being the least delayed bank's raw
+// stamp so far (allowed to rise 100 ppm a bank, for the chip's crystal running slow against the host's
+// clock). A gapped run's banks are separate captures: each keeps its raw stamp.
+class CaptureClock {
+public:
+  CaptureClock(double bank_s, bool gapped) : _bank_s(bank_s), _gapped(gapped) {}
+  // The next bank's capture time; arrival: utc_now() when it was read. end_us outside [0, 1 s]: untrusted, 0.
+  double stamp(double arrival, double end_us, double guard_us) {
+    const double raw = arrival - ((end_us >= 0 && end_us <= 1e6 ? end_us : 0) + std::max(guard_us, 0.0)) * 1e-6 - _bank_s;
+    if (_gapped)
+      return raw;
+    if (_k == 0)
+      _base = raw; // (the anchor is kept relative to it: a 100 ppm rise of a bank is ~20 ns, below what a
+                   // double holds at 1.7e9 s)
+    const double off = raw - _base - static_cast<double>(_k) * _bank_s;
+    _anchor = _k == 0 ? 0 : std::min(_anchor + _bank_s * 1e-4, off);
+    return _base + (_anchor + static_cast<double>(_k++) * _bank_s);
+  }
+
+private:
+  double _bank_s;
+  bool _gapped;
+  uint64_t _k = 0;
+  double _base = 0, _anchor = 0;
 };
 
 // A sweep on a shared clock (Receiver::sweep): slot n of the grid is [t0_utc + n*period_s, + period_s)
 // on the system clock, and slot n is step n mod (centres) of pass n / (centres). Receivers given the same
 // grid change step together, on any host whose clock is synchronised (chrony), so pass p of all of them
-// covers the same seconds. period_s 0: no grid (each step lasts its dwell, then the next one starts).
+// covers the same seconds. pass is n / (centres) modulo 2^32 (a grid anchored at the epoch wraps it).
+// A system clock step moves the steps with it. period_s 0: no grid (each step lasts its dwell, then the next one starts).
 struct SweepGrid {
   double t0_utc = 0;  // s since the Unix epoch: slot 0 starts here
   double period_s = 0;
+  // A grid start that leaves time to hand it out: the second after next.
+  static double default_t0() { return std::floor(utc_now()) + 2; }
   // Pure: the slot a step started at utc should take. Slot n is taken if enough of it is left to listen
   // (more than gap_s + min_listen_s); else the next one, from its start. start_utc: when it starts (later
   // than utc only when it is the next slot). Before t0_utc: slot 0.
