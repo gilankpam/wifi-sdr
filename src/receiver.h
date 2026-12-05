@@ -97,6 +97,19 @@ struct BankMeta {
   double t_utc = 0, t_mono = 0;
 };
 
+// A sweep on a shared clock (Receiver::sweep): slot n of the grid is [t0_utc + n*period_s, + period_s)
+// on the system clock, and slot n is step n mod (centres) of pass n / (centres). Receivers given the same
+// grid change step together, on any host whose clock is synchronised (chrony), so pass p of all of them
+// covers the same seconds. period_s 0: no grid (each step lasts its dwell, then the next one starts).
+struct SweepGrid {
+  double t0_utc = 0;  // s since the Unix epoch: slot 0 starts here
+  double period_s = 0;
+  // Pure: the slot a step started at utc should take. Slot n is taken if enough of it is left to listen
+  // (more than gap_s + min_listen_s); else the next one, from its start. start_utc: when it starts (later
+  // than utc only when it is the next slot). Before t0_utc: slot 0.
+  int64_t slot_at(double utc, double gap_s, double min_listen_s, double *start_utc) const;
+};
+
 using BankSink = std::function<void(const uint8_t *bank, size_t bytes, const BankMeta &)>;
 
 struct RxStatus {
@@ -149,7 +162,13 @@ public:
   // list starts again at step 0, pass 0. A set() that changes the hardware restarts the current step.
   // gap_s: a pause with the chip idle between steps. Back-to-back runs stall the 8812BU's RX DMA more
   // often (LOG 2026-11-22: 5 stalls in 5 min without a gap, 2 with 30 ms).
-  void sweep(const std::vector<double> &centres, double dwell_s, double gap_s = 0);
+  // grid (period_s > 0): steps follow the shared clock instead of their dwell (dwell_s unused). A step is
+  // tuned during the idle time before its slot, starts streaming at the slot's start and stops gap_s
+  // before its end, so the gap stays; a step that cannot start in time (a fault, a settings change)
+  // takes the rest of its slot if more than gap_s + 50 ms are left, else waits for the next slot. Slots
+  // missed meanwhile are skipped: the step always follows the clock. Throws std::invalid_argument when
+  // period_s is not longer than gap_s + 50 ms.
+  void sweep(const std::vector<double> &centres, double dwell_s, double gap_s = 0, SweepGrid grid = {});
   bool sweeping() const;
 
   // Pure helpers (also used by tests and UIs).
@@ -221,6 +240,7 @@ private:
   int _hw_channel = 0, _hw_width = 20;
   std::vector<double> _sweep; // under _m: the sweep's centres (empty: none)
   double _dwell_s = 0, _gap_s = 0;
+  SweepGrid _grid;
   size_t _sweep_step = 0;
   uint32_t _sweep_pass = 0, _sweep_id = 0; // _sweep_id: bumped by every sweep() call
   BankSink _sink;

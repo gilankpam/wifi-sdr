@@ -205,6 +205,26 @@ void test_centre() {
   check("centre_of_primary inverts primary_for", ok);
 }
 
+void test_grid() {
+  const SweepGrid g{1000.0, 0.3};
+  double s = 0;
+  bool ok = g.slot_at(990.0, 0.03, 0.05, &s) == 0 && s == 1000.0;           // before t0: slot 0 at t0
+  ok = ok && g.slot_at(1000.0, 0.03, 0.05, &s) == 0 && s == 1000.0;         // on a boundary: now
+  ok = ok && g.slot_at(1000.1, 0.03, 0.05, &s) == 0 && s == 1000.1;         // 200 ms left: the rest of it
+  ok = ok && g.slot_at(1000.27, 0.03, 0.05, &s) == 1 && std::abs(s - 1000.3) < 1e-9; // a run that ended at its gap
+  ok = ok && g.slot_at(1000.23, 0.03, 0.05, &s) == 1 && std::abs(s - 1000.3) < 1e-9; // 70 ms left < 80: next
+  ok = ok && g.slot_at(1003.05, 0.03, 0.05, &s) == 10 && s == 1003.05;      // slots missed are skipped
+  check("SweepGrid::slot_at follows the clock", ok);
+  bool threw = false;
+  try {
+    Receiver r(nullptr);
+    r.sweep({5.18e9}, 0.15, 0.03, SweepGrid{0, 0.08});
+  } catch (const std::invalid_argument &) {
+    threw = true;
+  }
+  check("sweep refuses a grid period not longer than gap + 50 ms", threw);
+}
+
 } // namespace
 
 int main() {
@@ -219,6 +239,7 @@ int main() {
   test_files(dir, true);
   test_recorder(dir);
   test_centre();
+  test_grid();
   std::error_code ec;
   fs::remove_all(dir, ec);
   return fails ? 1 : 0;

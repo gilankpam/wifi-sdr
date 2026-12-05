@@ -6,6 +6,9 @@
 //   --gain-hop alternates the gain between --gain and DB every MS and prints, per stretch, the quietest
 //   bank's rms (path A, every 8th sample): on an 8812BU the level must follow with "restarts" at 0. At the
 //   end, per gain BankMeta::gain_db named (and -1: changing), the banks' rms on each path: min/median/p99/max.
+//   --grid-ms P (with --sweep): Receiver::sweep on a UTC grid of P ms (SweepGrid, gap 30 ms) instead of set()
+//   per dwell; the summary's "grid" says how late each step's first sample was after its slot started
+//   (median/max) and the share of the slots listened to (first sample to last).
 //   --gapped allows rates the link cannot stream (RxSettings::allow_gapped), e.g. --rate 0 (80 MS/s).
 // Opens the adapter, streams, optionally retunes half-way, and prints status JSON once a second plus a
 // summary: banks, restarts, settings generations seen, the capture time stamps (BankMeta::t_mono: largest
@@ -35,7 +38,7 @@ int main(int argc, char **argv) {
   RxSettings set;
   set.rate_sel = 5;
   double seconds = 10, retune = 0, sw0 = 0, sw1 = 0, swstep = 0;
-  int dwell_ms = 280;
+  int dwell_ms = 280, grid_ms = 0;
   double hop_db = -1;
   int hop_ms = 0;
   int bus = -1;
@@ -65,6 +68,7 @@ int main(int argc, char **argv) {
       i++;
     }
     else if (k == "--dwell-ms") dwell_ms = std::atoi(v), i++;
+    else if (k == "--grid-ms") grid_ms = std::atoi(v), i++;
     else if (k == "--agc") set.agc = true;
     else if (k == "--gapped") set.allow_gapped = true;
     else if (k == "--bus") bus = std::atoi(v), i++;
@@ -77,7 +81,7 @@ int main(int argc, char **argv) {
   }
   if (!pid) {
     std::fprintf(stderr, "usage: wsdr_rxtest --pid 0xb812|0xc812|0xa81a [--freq HZ] [--rate 0..5] [--seconds N] [--gapped]\n"
-                         "                   [--depth URBS] [--retune HZ | --sweep FIRST:LAST:STEP [--dwell-ms MS]]\n");
+                         "                   [--depth URBS] [--retune HZ | --sweep FIRST:LAST:STEP [--dwell-ms MS | --grid-ms MS]]\n");
     return 2;
   }
   Receiver rx(std::make_shared<Logger>());
@@ -107,6 +111,20 @@ int main(int argc, char **argv) {
   // capture stamps (sink thread only until stop())
   double stamp_prev = 0, stamp_err_max = 0, stamp_age_max = 0, stamp_utc_first = 0;
   uint32_t stamp_gen = 0;
+  // --grid-ms: the grid starts on the second after next; per step, the first sample's lateness after
+  // its slot's start and the time from first to last sample (sink thread only until stop())
+  std::vector<double> centres;
+  for (double f = sw0; swstep > 0 && f <= sw1 + 1; f += swstep)
+    centres.push_back(f);
+  const double utc0 = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+  const SweepGrid grid{std::floor(utc0) + 2, grid_ms / 1e3};
+  std::vector<double> late, listened;
+  double step_first = 0, step_last = 0;
+  uint32_t step_gen = 0;
+  const auto end_step = [&] {
+    if (step_first > 0)
+      listened.push_back((step_last - step_first) / grid.period_s);
+  };
   rx.start([&](const uint8_t *bank, size_t n, const BankMeta &m) {
     const auto t = clk::now();
     std::memcpy(copy, bank, n); // what a real consumer does: copy, nothing else
@@ -130,6 +148,16 @@ int main(int argc, char **argv) {
     if (!stamp_utc_first)
       stamp_utc_first = m.t_utc;
     stamp_prev = m.t_mono;
+    if (grid_ms > 0 && m.step >= 0) {
+      if (m.gen != step_gen) {
+        end_step();
+        const double slot = static_cast<double>(m.pass) * centres.size() + m.step;
+        late.push_back(m.t_utc - (grid.t0_utc + slot * grid.period_s));
+        step_first = m.t_utc;
+        step_gen = m.gen;
+      }
+      step_last = m.t_utc + 8192 / m.fs;
+    }
     stamp_gen = m.gen;
     if (m.gen != last_gen.exchange(m.gen))
       gens++;
@@ -141,7 +169,22 @@ int main(int argc, char **argv) {
   });
   const auto t0 = clk::now();
   bool retuned = false;
-  if (swstep > 0) {
+  if (swstep > 0 && grid_ms > 0) {
+    rx.sweep(centres, 0, 0.03, grid);
+    uint64_t restarts = 0;
+    while (std::chrono::duration<double>(clk::now() - t0).count() < seconds) {
+      const RxStatus st = rx.status();
+      if (st.restarts != restarts) {
+        restarts = st.restarts;
+        std::printf("{\"ev\":\"restart\",\"n\":%llu,\"error\":\"%s\"}\n", static_cast<unsigned long long>(restarts),
+                    st.error.c_str());
+        std::fflush(stdout);
+      }
+      if (st.state == RxState::Lost || st.state == RxState::Error)
+        break;
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+  } else if (swstep > 0) {
     uint64_t steps = 0, restarts = 0;
     auto next = t0;
     double f = sw0;
@@ -207,6 +250,16 @@ int main(int argc, char **argv) {
   const double el = std::chrono::duration<double>(clk::now() - t0).count();
   rx.stop();
   const RxStatus st = rx.status();
+  if (grid_ms > 0) { // (the last step may have been cut short by the stop: left out)
+    std::sort(late.begin(), late.end());
+    double sum = 0;
+    for (const double l : listened)
+      sum += l;
+    std::printf("{\"ev\":\"grid\",\"period_ms\":%d,\"steps\":%zu,\"late_med_ms\":%.2f,\"late_max_ms\":%.2f,"
+                "\"late_min_ms\":%.2f,\"listened\":%.3f}\n",
+                grid_ms, late.size(), late.empty() ? 0 : late[late.size() / 2] * 1e3, late.empty() ? 0 : late.back() * 1e3,
+                late.empty() ? 0 : late.front() * 1e3, listened.empty() ? 0 : sum / listened.size());
+  }
   if (hop_ms) { // the banks of each gain must sit at its level on both paths; -1: a change was under way
     for (const double g : {set.gain_db, hop_db, -1.0}) {
       const double q = g < 0 ? -1 : Receiver::gain_of(Receiver::igi_for(g, c.cu), c.cu); // as BankMeta has it

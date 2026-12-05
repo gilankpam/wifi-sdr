@@ -248,7 +248,31 @@ RxStatus Receiver::status() const {
   return s;
 }
 
-void Receiver::sweep(const std::vector<double> &centres, double dwell_s, double gap_s) {
+int64_t SweepGrid::slot_at(double utc, double gap_s, double min_listen_s, double *start_utc) const {
+  if (utc < t0_utc) {
+    *start_utc = t0_utc;
+    return 0;
+  }
+  int64_t n = static_cast<int64_t>(std::floor((utc - t0_utc) / period_s));
+  const double end = t0_utc + static_cast<double>(n + 1) * period_s;
+  if (end - utc > gap_s + min_listen_s) {
+    *start_utc = utc;
+    return n;
+  }
+  *start_utc = end;
+  return n + 1;
+}
+
+static double utc_now() {
+  return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+// A grid step needs at least this much of its slot to listen (else it waits for the next slot).
+static constexpr double kGridMinListen = 0.05;
+
+void Receiver::sweep(const std::vector<double> &centres, double dwell_s, double gap_s, SweepGrid grid) {
+  if (grid.period_s > 0 && grid.period_s <= gap_s + kGridMinListen)
+    throw std::invalid_argument("sweep grid: the period must be longer than the gap + 50 ms");
   {
     std::lock_guard<std::mutex> l(_m);
     if (centres.empty() && _sweep.empty())
@@ -256,6 +280,7 @@ void Receiver::sweep(const std::vector<double> &centres, double dwell_s, double 
     _sweep = centres;
     _dwell_s = dwell_s;
     _gap_s = gap_s;
+    _grid = grid.period_s > 0 ? grid : SweepGrid{};
     _sweep_step = 0;
     _sweep_pass = 0;
     _sweep_id++;
@@ -317,10 +342,18 @@ void Receiver::worker() {
     int step = -1; // sweep step of this run
     uint32_t pass = 0, sweep_id = 0;
     double dwell_s = 0, gap_s = 0;
+    double slot_start = 0, slot_end = 0; // grid: when this step starts streaming, and stops (UTC); 0: no grid
     {
       std::lock_guard<std::mutex> l(_m);
       cur = _set;
       if (!_sweep.empty()) {
+        if (_grid.period_s > 0) {
+          const int64_t n = _grid.slot_at(utc_now(), _gap_s, kGridMinListen, &slot_start);
+          const auto len = static_cast<int64_t>(_sweep.size());
+          _sweep_step = static_cast<size_t>(n % len);
+          _sweep_pass = static_cast<uint32_t>(n / len);
+          slot_end = _grid.t0_utc + static_cast<double>(n + 1) * _grid.period_s - _gap_s;
+        }
         step = static_cast<int>(_sweep_step % _sweep.size());
         cur.freq = _sweep[step];
         pass = _sweep_pass;
@@ -359,6 +392,18 @@ void Receiver::worker() {
       set_state(RxState::Error, std::string("retune to channel ") + std::to_string(ch) + " failed: " + e.what());
       std::this_thread::sleep_for(std::chrono::milliseconds(200));
       continue;
+    }
+    if (slot_start > 0) { // grid: tuned in the idle time before the slot; stream from its start
+      bool waited = true;
+      for (double left; (left = slot_start - utc_now()) > 0;) {
+        if (!_active || _restart) {
+          waited = false;
+          break;
+        }
+        std::this_thread::sleep_for(std::chrono::duration<double>(std::min(left, 0.005)));
+      }
+      if (!waited)
+        continue; // stopped or changed while waiting: take the slot again from the top
     }
     StreamCfg c;
     c.la.rate_sel = cur.rate_sel;
@@ -422,8 +467,11 @@ void Receiver::worker() {
       if (step >= 0) {
         if (run_banks++ == 0)
           run_t0 = clk::now();
-        step_done = c.gapped ? clk::now() - run_t0 >= std::chrono::duration<double>(dwell_s)
-                             : static_cast<double>(run_banks) >= dwell_banks;
+        if (slot_end > 0) // grid: until the slot's listening time is over (the bank's last sample)
+          step_done = meta.t_utc + Stream8822b::kBankSamples / fs >= slot_end;
+        else
+          step_done = c.gapped ? clk::now() - run_t0 >= std::chrono::duration<double>(dwell_s)
+                               : static_cast<double>(run_banks) >= dwell_banks;
         if (step_done)
           return false; // next step
       }
@@ -443,12 +491,12 @@ void Receiver::worker() {
     {
       std::lock_guard<std::mutex> l(_m);
       _st.start_retries += ss.start_retries;
-      if (step_done && _sweep_id == sweep_id && !_sweep.empty() && ++_sweep_step >= _sweep.size()) {
+      if (step_done && slot_end == 0 && _sweep_id == sweep_id && !_sweep.empty() && ++_sweep_step >= _sweep.size()) {
         _sweep_step = 0;
         _sweep_pass++;
       }
     }
-    if (step_done && gap_s > 0 && !_restart && _active)
+    if (step_done && slot_end == 0 && gap_s > 0 && !_restart && _active) // (grid: the gap is before the slot's end)
       std::this_thread::sleep_for(std::chrono::duration<double>(gap_s));
     if (step_done || ss.error.empty() || _restart || !_active)
       continue; // next sweep step, settings change or stop
