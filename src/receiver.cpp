@@ -47,10 +47,6 @@ int Receiver::channel_for(double freq, int width) {
   return std::clamp(static_cast<int>(std::lround((mhz - 5000) / 5)), lo, hi);
 }
 
-// Stream runs: each Receiver counts its own up by one (a consumer that keeps only the low byte, as
-// wsdr-studio's rows do, always sees the next run change it), starting above every number any Receiver
-// of the process has used, so a close and reopen never repeats the last run's number (a consumer that
-// resets on a new gen, like a spectrum, would keep the old run's frequency range).
 // A run's stream settings (the worker adds its own).
 static StreamCfg stream_cfg(const RxSettings &cur, int width, const RxCaps &caps) {
   StreamCfg c;
@@ -73,28 +69,41 @@ static StreamStats run_stream(Session &s, bool cu, const StreamCfg &c, const std
   return cu ? Stream8822c(s, c).run(on_bank, stop) : Stream8822b(s, c).run(on_bank, stop);
 }
 
-// The bank period at this rate less the guard: what a continuous bank has to ship in.
+// The bank period at this rate less the guard: when a continuous bank must have shipped (BankInfo::end_us).
 static double budget_us(int rate_sel) { return Stream8822b::kBankSamples / Receiver::rate_of(rate_sel) * 1e6 - StreamCfg{}.guard_us; }
-// Continuous banks ship ~3 % slower than gapped ones (the LA runs meanwhile); a little more to spare.
-static constexpr double kShipMargin = 1.05;
+// A continuous run's slowest bank, over a short gapped run's: +4.7 % measured on the Cardputer Zero (1827 us
+// over minutes vs 1745 us in 32 banks; the LA runs meanwhile, and a longer run meets a slower bank).
+static constexpr double kShipMargin = 1.08;
 
-// The slowest of a short gapped run's banks to ship, at the fastest rate of the width open() tuned (the
-// shortest captures; a bank ships as long at any rate). 0: it did not run.
+// The latest of a short gapped run's banks to finish shipping (BankInfo::end_us: from its due time, as a
+// continuous run's deadline counts), at the fastest rate of the width open() tuned (the shortest
+// captures; a bank ships as long at any rate). 0: it did not run (the first stream run will say why).
+// Another adapter streaming on the same USB 2 bus or hub meanwhile makes it read slow (and is slowed by
+// it): a host that runs several there can set Receiver::limit_continuous() instead.
 static double probe_ship_us(Session &s, const RxCaps &caps, RxSettings v, int width) {
-  constexpr uint64_t kBanks = 32;
-  for (v.rate_sel = 1; v.rate_sel < 5 && Receiver::width_of(v, caps.cu) != width;)
+  constexpr uint64_t kBanks = 64;
+  for (v.rate_sel = caps.cu ? 1 : 0; v.rate_sel < 5 && Receiver::width_of(v, caps.cu) != width;)
     v.rate_sel++;
   StreamCfg c = stream_cfg(v, width, caps);
   c.gapped = true;
   uint64_t n = 0;
+  std::string why;
   try {
     const StreamStats ss = run_stream(s, caps.cu, c, [&](const uint8_t *, const BankInfo &) { return ++n < kBanks; });
-    return ss.banks >= kBanks ? ss.ship_max_us : 0;
-  } catch (const std::exception &) {
-    return 0; // (the first stream run will say what is wrong)
+    if (ss.banks >= kBanks)
+      return ss.end_max_us;
+    why = ss.error;
+  } catch (const std::exception &e) {
+    why = e.what();
   }
+  std::fprintf(stderr, "receiver: could not measure the USB 2 link (%s): assuming 5 MS/s\n", why.c_str());
+  return 0;
 }
 
+// Stream runs: each Receiver counts its own up by one (a consumer that keeps only the low byte, as
+// wsdr-studio's rows do, always sees the next run change it), starting above every number any Receiver
+// of the process has used, so a close and reopen never repeats the last run's number (a consumer that
+// resets on a new gen, like a spectrum, would keep the old run's frequency range).
 static std::atomic<uint32_t> g_gen_max{0};
 static void note_gen(uint32_t g) {
   uint32_t m = g_gen_max.load();

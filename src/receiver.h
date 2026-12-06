@@ -67,7 +67,8 @@ struct RxCaps {
   std::string chip;
   std::string mac;          // efuse MAC (Session::mac): the adapter's identity across ports and hosts; "" if unread
   int min_rate_sel = 5;     // fastest rate streamed continuously (on USB 2: as the link measured at open)
-  double ship_us = 0;       // USB 2: the slowest bank of the open's short gapped run to ship (0: not measured)
+  double ship_us = 0;       // USB 2: the latest a bank of open()'s short gapped run finished shipping, from
+                            // its due time (BankInfo::end_us; 0: not measured)
   int gapped_min_rate_sel = 6; // fastest rate in gapped mode (8812BU: 0; 8812CU: 1); 6 = none
   int paths = 1;            // 2: path A and path B (both chips; the 8812BU via kDmaBothPaths8822b)
   double gain_max = 0, gain_step = 1;
