@@ -51,6 +51,50 @@ int Receiver::channel_for(double freq, int width) {
 // wsdr-studio's rows do, always sees the next run change it), starting above every number any Receiver
 // of the process has used, so a close and reopen never repeats the last run's number (a consumer that
 // resets on a new gen, like a spectrum, would keep the old run's frequency range).
+// A run's stream settings (the worker adds its own).
+static StreamCfg stream_cfg(const RxSettings &cur, int width, const RxCaps &caps) {
+  StreamCfg c;
+  c.clk_shift = Receiver::clk_shift(width);
+  c.la.rate_sel = cur.rate_sel - c.clk_shift;
+  // >= 20 MS/s needs ~13 ms of posted URBs; the 8812CU wants ~100 ms (FINDINGS §4)
+  c.depth = cur.depth > 0 ? std::min(cur.depth, 1024) : caps.cu || cur.rate_sel <= 2 ? 256 : 64;
+  c.la.igi = cur.agc ? -1 : Receiver::igi_for(cur.gain_db, caps.cu);
+  c.la.no_cca = !cur.agc;
+  // 0 leaves devourer's DFIR (8822B: BW20 set; 8822C: per width)
+  c.la.dfir = !caps.cu && Receiver::full_width(cur, false) ? width : 0;
+  if (!caps.cu)
+    c.la.dma_type = kDmaBothPaths8822b;
+  c.gapped = cur.rate_sel < caps.min_rate_sel;
+  return c;
+}
+
+static StreamStats run_stream(Session &s, bool cu, const StreamCfg &c, const std::function<bool(const uint8_t *, const BankInfo &)> &on_bank,
+                              const std::atomic<bool> *stop = nullptr) {
+  return cu ? Stream8822c(s, c).run(on_bank, stop) : Stream8822b(s, c).run(on_bank, stop);
+}
+
+// The bank period at this rate less the guard: what a continuous bank has to ship in.
+static double budget_us(int rate_sel) { return Stream8822b::kBankSamples / Receiver::rate_of(rate_sel) * 1e6 - StreamCfg{}.guard_us; }
+// Continuous banks ship ~3 % slower than gapped ones (the LA runs meanwhile); a little more to spare.
+static constexpr double kShipMargin = 1.05;
+
+// The slowest of a short gapped run's banks to ship, at the fastest rate of the width open() tuned (the
+// shortest captures; a bank ships as long at any rate). 0: it did not run.
+static double probe_ship_us(Session &s, const RxCaps &caps, RxSettings v, int width) {
+  constexpr uint64_t kBanks = 32;
+  for (v.rate_sel = 1; v.rate_sel < 5 && Receiver::width_of(v, caps.cu) != width;)
+    v.rate_sel++;
+  StreamCfg c = stream_cfg(v, width, caps);
+  c.gapped = true;
+  uint64_t n = 0;
+  try {
+    const StreamStats ss = run_stream(s, caps.cu, c, [&](const uint8_t *, const BankInfo &) { return ++n < kBanks; });
+    return ss.banks >= kBanks ? ss.ship_max_us : 0;
+  } catch (const std::exception &) {
+    return 0; // (the first stream run will say what is wrong)
+  }
+}
+
 static std::atomic<uint32_t> g_gen_max{0};
 static void note_gen(uint32_t g) {
   uint32_t m = g_gen_max.load();
@@ -143,7 +187,8 @@ void Receiver::open(uint16_t pid, const RxSettings &initial, int bus, const std:
   _caps.superspeed = s->superspeed();
   _caps.chip = s->chip();
   _caps.mac = s->mac();
-  // USB 2 carries ~44 MB/s of C2H (5 MS/s); USB 3 carries 40 MS/s. The 8812CU and 8812EU are USB 2 only.
+  // USB 3 carries 40 MS/s. USB 2 carries ~44 MB/s of C2H (5 MS/s) at best, less behind a slow host or a
+  // hub: measured below. The 8812CU and 8812EU are USB 2 only.
   _caps.min_rate_sel = s->superspeed() && !cu ? 1 : 4;
   // Both streamers can also capture one bank at any rate, stop, ship and re-arm (gapped mode; on the
   // 8812CU measured at 10/20/40 MS/s: zero stale banks, ~36/22/12 % of the time sampled). An 8812BU on
@@ -157,6 +202,14 @@ void Receiver::open(uint16_t pid, const RxSettings &initial, int bus, const std:
   _hw_width = o.bw;
   _gen = g_gen_max.load(); // (the first run is numbered above every earlier one)
   _s = std::move(s);
+  // USB 2: the fastest rate whose bank period holds the time a bank takes to ship on this link, as a short
+  // gapped run measures it (FINDINGS "Measuring the link at open"; USB 3 is not measured: a 40 MS/s bank has
+  // ~3 us to spare), and no faster than a limit set
+  if (_caps.min_rate_sel == 4)
+    _caps.ship_us = probe_ship_us(*_s, _caps, _set, _hw_width);
+  while (_caps.min_rate_sel < 5 && (rate_of(_caps.min_rate_sel) > (_limit_fs > 0 ? _limit_fs : 80e6) ||
+                                    _caps.ship_us * kShipMargin > budget_us(_caps.min_rate_sel)))
+    _caps.min_rate_sel++;
   _open = true;
   std::lock_guard<std::mutex> l(_m);
   _sweep.clear();
@@ -405,20 +458,9 @@ void Receiver::worker() {
       if (!waited)
         continue; // stopped or changed while waiting: take the slot again from the top
     }
-    StreamCfg c;
-    c.clk_shift = clk_shift(width);
-    c.la.rate_sel = cur.rate_sel - c.clk_shift;
-    // >= 20 MS/s needs ~13 ms of posted URBs; the 8812CU wants ~100 ms (FINDINGS §4)
-    c.depth = cur.depth > 0 ? std::min(cur.depth, 1024) : _caps.cu || cur.rate_sel <= 2 ? 256 : 64;
+    StreamCfg c = stream_cfg(cur, width, _caps);
     if (step >= 0 && warm) // a sweep step's restart after a clean one (8822B; StreamCfg::drain_ms)
       c.drain_ms = 2;
-    c.la.igi = cur.agc ? -1 : igi_for(cur.gain_db, _caps.cu);
-    c.la.no_cca = !cur.agc;
-    // 0 leaves devourer's DFIR (8822B: BW20 set; 8822C: per width)
-    c.la.dfir = !_caps.cu && full_width(cur, false) ? width : 0;
-    if (!_caps.cu)
-      c.la.dma_type = kDmaBothPaths8822b;
-    c.gapped = cur.rate_sel < _caps.min_rate_sel;
     c.live_igi = live_gain(cur, step >= 0) ? &_live_igi : nullptr;
     BankMeta meta;
     meta.gen = gen;
@@ -440,6 +482,7 @@ void Receiver::worker() {
       _st.gen = gen;
       _st.cfg = cfg;
       _st.gapped = c.gapped;
+      _st.ship_max_us = 0;
       _st.state = RxState::Streaming;
     }
     bool clean_start = false;
@@ -470,6 +513,7 @@ void Receiver::worker() {
       {
         std::lock_guard<std::mutex> l(_m);
         _st.banks++;
+        _st.ship_max_us = std::max(_st.ship_max_us, bi.ship_us);
         // A frequency change inside the same step needs no restart (set() leaves _cfg alone), so the
         // shift follows _set; after a hardware change (_cfg moved on) this run keeps its own frequency.
         meta.shift_hz = (step < 0 && _cfg == cfg ? _set.freq : cur.freq) - centre;
@@ -490,7 +534,7 @@ void Receiver::worker() {
     };
     StreamStats ss;
     try {
-      ss = _caps.cu ? Stream8822c(*_s, c).run(on_bank, &_restart) : Stream8822b(*_s, c).run(on_bank, &_restart);
+      ss = run_stream(*_s, _caps.cu, c, on_bank, &_restart);
     } catch (const std::exception &e) {
       ss.error = e.what();
     }

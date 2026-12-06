@@ -637,6 +637,15 @@ One unit, desktop, USB 3 and USB 2 alike (`wsdr_probe shipbench`, 200 reps each)
   "gather word 2927"; read again, the word is right); its USB 3 did not.
 - Not measured: CPU loads from the bank the ADC is filling, and C2H reads of it.
 
+### Measuring the link at open (USB 2, 2026-12-06, `evidence/link-probe/`)
+- A bank is 64 KiB whatever the rate, so the time it takes to ship is the link's, and a gapped run measures
+  it as well as a continuous one (Cardputer Zero, 8812CU: gapped 20 / 40 MS/s banks ship in <= 1775 us,
+  continuous 2.5 MS/s ones in <= 1827 us, +3 % with the LA running).
+- `Receiver::open` on USB 2 now runs 32 gapped banks (tens of ms) and keeps 5 MS/s continuous only if the
+  slowest ship time x 1.05 fits the 1618 us budget: the Cardputer measures ~1740 us and gets 2.5 MS/s
+  (5 MS/s and up gapped); a desktop's USB 2 port (1465-1484 us, Phase 5) keeps 5 MS/s. USB 3 is not
+  measured (a 40 MS/s bank has ~3 us to spare). `Receiver::limit_continuous()` sets a limit instead.
+
 ### Unknowns (Phase 2 exit list)
 1. Does dbg port 0x8fc = 0 give a live bus on *our* unit? devourer reports dbg_port 0 as dead and uses
    0x880 (`docs/la-capture.md`). Conflicting; test both. **Resolved (8822B):** both are live.
