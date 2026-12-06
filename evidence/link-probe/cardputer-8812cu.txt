@@ -1,0 +1,23 @@
+Link probe at open (Receiver::open, USB 2), 2026-12-06
+Host: M5Stack Cardputer Zero (CM0, Debian 13 arm64), 8812CU (0bda:c812) behind its GL852G USB 2 hub.
+Tool: wsdr_rxtest (cross-built from branch link-probe), --freq 5190e6, 5 s each.
+
+Before (status ship_max_us of the run, the slowest bank to ship):
+  --rate 5 (2.5 MS/s continuous):   ship_max 1827 us, 0 restarts
+  --rate 4 (5 MS/s continuous):     never streams: "deadline: bank 0 ended 1722.6 us after due" (budget 1618 us)
+  --rate 2 --gapped (20 MS/s):      ship_max 1775 us, 0 restarts, 3.38 MS/s delivered (~17 % sampled)
+  --rate 1 --gapped (40 MS/s):      ship_max 1771 us, 0 restarts, 4.07 MS/s delivered (~10 % sampled)
+
+After (first version: 32 gapped banks, ship_max * 1.05 <= 1618 us; after review: 64 banks, end_max * 1.08):
+  open: min_rate_sel 5, ship_us 1733 / 1745 / 1745 / 1741 (four opens)
+  --rate 4:            streams 2.5 MS/s continuous (clamped as before), 2.46 MS/s, 0 restarts
+  --rate 4 --gapped:   5 MS/s gapped, 2.36 MS/s delivered, 0 restarts
+  --rate 1 --gapped:   40 MS/s gapped, 4.05 MS/s delivered, 0 restarts
+  --rate 5:            2.46 MS/s, 0 restarts
+
+Desktop, 8812BU x2 on USB 3 (not probed): min_rate_sel 1, ship_us 0; 40 MS/s 6 s 39.7 MS/s, 0 restarts;
+grid sweep 5190-5830 MHz at 300 ms: 22 steps, listened 0.931, 0 restarts.
+Desktop USB 2 (FINDINGS, Phase 5): banks ship in 1465-1484 us; x 1.05 = 1558 us < 1618 us: 5 MS/s kept.
+
+After review (64 banks, end_max_us, margin 1.08): open ship_us 1733.4 / 1744.4 / 1757.2 (end ~ ship + 0.4 us);
+--rate 4 x2: 2.44 MS/s, 0 restarts; --rate 1 --gapped: 4.04 MS/s, 0 restarts.

@@ -118,8 +118,8 @@ int main(int argc, char **argv) {
     return 3;
   }
   const RxCaps c = rx.caps();
-  std::printf("{\"ev\":\"open\",\"ok\":1,\"chip\":\"%s\",\"mac\":\"%s\",\"cu\":%d,\"superspeed\":%d,\"min_rate_sel\":%d,\"paths\":%d,"
-              "\"gain_max\":%.1f}\n", c.chip.c_str(), c.mac.c_str(), c.cu, c.superspeed, c.min_rate_sel, c.paths, c.gain_max);
+  std::printf("{\"ev\":\"open\",\"ok\":1,\"chip\":\"%s\",\"mac\":\"%s\",\"cu\":%d,\"superspeed\":%d,\"min_rate_sel\":%d,\"ship_us\":%.1f,\"paths\":%d,"
+              "\"gain_max\":%.1f}\n", c.chip.c_str(), c.mac.c_str(), c.cu, c.superspeed, c.min_rate_sel, c.ship_us, c.paths, c.gain_max);
   std::atomic<uint64_t> banks{0}, gens{0}, sink_ns{0}, sink_max_ns{0};
   std::atomic<uint32_t> last_gen{0};
   std::atomic<uint64_t> quiet{UINT64_MAX}; // smallest bank energy since the last gain change
@@ -275,9 +275,9 @@ int main(int argc, char **argv) {
     }
     const RxStatus st = rx.status();
     std::printf("{\"ev\":\"status\",\"state\":\"%s\",\"banks\":%llu,\"restarts\":%llu,\"channel\":%d,\"width\":%d,"
-                "\"centre\":%.0f,\"fs\":%.0f,\"error\":\"%s\"}\n", rx_state_name(st.state),
+                "\"centre\":%.0f,\"fs\":%.0f,\"gapped\":%d,\"ship_max_us\":%.1f,\"error\":\"%s\"}\n", rx_state_name(st.state),
                 static_cast<unsigned long long>(st.banks), static_cast<unsigned long long>(st.restarts), st.channel,
-                st.width, st.centre_hz, st.fs, st.error.c_str());
+                st.width, st.centre_hz, st.fs, st.gapped ? 1 : 0, st.ship_max_us, st.error.c_str());
     std::fflush(stdout);
     if (st.state == RxState::Lost || st.state == RxState::Error)
       break;
