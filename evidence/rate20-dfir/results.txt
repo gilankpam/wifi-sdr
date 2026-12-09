@@ -1,4 +1,11 @@
-# PR 39 / PR 40 bench results, 2026-12-09 (8812BU RX bus 1 USB 2 gapped 20 MS/s; 8812BU TX bus 7 cabled, 50 dB)
+# PR 39 / PR 40 bench results, 2026-12-09
+RX: 8812BU bus 1, USB 2, wsdr_rxtest gapped 20 MS/s (8192-sample banks). TX: 8812BU bus 7, wsdr_txprobe --gain 0 for 3 s, cabled, 50 dB. txrx.sh runs one.
+
+## Floor with no TX (psd.py; dB relative to |f| < 3 MHz, per band in MHz)
+base-notx.cs16         centre(|f|<3MHz)=  58.2 dB  rms=  72.1  rel: -10..-9: +9.8 -9..-8: +7.6 -8..-6: -0.9 -6..-3: -5.7 -3..+3: -0.0 +3..+6: +4.6 +6..+8: +4.6 +8..+9: +3.1 +9..+10: +8.3
+pr39-notx.cs16         centre(|f|<3MHz)=  52.9 dB  rms=  47.1  rel: -10..-9:+13.7 -9..-8:+12.6 -8..-6: +3.7 -6..-3: -1.6 -3..+3: +0.5 +3..+6: -1.0 +6..+8: +0.1 +8..+9: +1.1 +9..+10: +9.4
+(absolute floor at -6..-3 MHz: base 52.5 dB, pr39 51.3 dB. These two ran before the TX adapter's first reset of
+the session; the energy near 5180 MHz (-15 MHz, folding to +5 on base) is probably that adapter, idle.)
 
 ## CW image (cw.py): tone on ch36 = 5180 MHz
 base-cw15.cs16   image at +4.9390 MHz; banks on 1636/4518; image on 133.9 off 64.1 dB; image-over-floor(on) 89.9 dB; rms on 986 off 19
@@ -8,6 +15,7 @@ pr39-cw15p.cs16  image at -5.0610 MHz; banks on 1486/4452; image on 108.3 off 61
 mix-taps20-cw15.cs16 image at +4.9414 MHz; banks on 1543/4518; image on 135.5 off 80.4 dB; image-over-floor(on) 90.2 dB; rms on 1185 off 20
 mix-n20only-cw15.cs16 image at +4.7021 MHz; banks on 1416/4435; image on 107.0 off 61.3 dB; image-over-floor(on) 65.7 dB; rms on 59 off 18
 fix-cw15.cs16    image at +4.9414 MHz; banks on 1465/4436; image on 106.4 off 62.1 dB; image-over-floor(on) 64.6 dB; rms on 52 off 18
+both-cw15.cs16   image at +4.9414 MHz; banks on 1463/4441; image on 106.4 off 61.7 dB; image-over-floor(on) 64.7 dB; rms on 52 off 18
 
 ## Frozen runs (frozen.py), chip AGC on (--agc), RX 5185 MHz, TX ch36 cont (OFDM) or cw
 w20-agc-cont.cs16    on  banks  1582: runs>=16    499  >=64    490  >=100    482  max 121  per-bank(>=64) 0.310  rms 1139
@@ -26,20 +34,33 @@ mix-n20only-agc-cont.cs16 on  banks  1553: runs>=16  16716  >=64  16510  >=100  
 mix-n20only-agc-cont.cs16 off banks  3042: runs>=16      0  >=64      0  >=100      0  max 5  per-bank(>=64) 0.000  rms 15
 fix-agc-cont.cs16    on  banks  1572: runs>=16      0  >=64      0  >=100      0  max 4  per-bank(>=64) 0.000  rms 770
 fix-agc-cont.cs16    off banks  3037: runs>=16      0  >=64      0  >=100      0  max 4  per-bank(>=64) 0.000  rms 14
+both-agc-cont.cs16   on  banks  1615: runs>=16      0  >=64      0  >=100      0  max 4  per-bank(>=64) 0.000  rms 832
+both-agc-cont.cs16   off banks  2999: runs>=16      0  >=64      0  >=100      0  max 4  per-bank(>=64) 0.000  rms 15
 
-## PR 40: control transfers, main vs la-configure-reads (ctlog.c LD_PRELOAD, ctdiff.py), rxtest --rate 2 --gapped --seconds 2
-  8294 ct-base.log
-  8256 ct-pr40.log
- 16550 total
-write lines differing: 14
-(the 14 = the duplicate MAC RX block's 7 writes, deleted at each of the 2 stream starts (link probe + stream);
- no write changed address, value or order. Reads removed: 22 at the first start, 18 at the second (no DFIR
- written there); the rest is 0x07c0 status polling, which varies with timing.)
+## PR 40: control transfers, main vs la-configure-reads (ctlog.c, ctdiff.py), wsdr_rxtest --rate 2 --gapped --seconds 2
+  8294 ct2-base.log
+  8253 ct2-pr40.log
+async (A) transfers: 0
+writes that differ (ctdiff.py):
+      1   + S W rq5 001d 0 1 000000f0 750b7a6f
+      1   - S W rq5 001d 0 1 00000000 050c5d1f
+      2   - S W rq5 0100 0 2 000006ff 681e1758
+      2   - S W rq5 010c 0 1 000000a0 a50bc5ff
+      2   - S W rq5 0290 0 1 0000000e 0b0c6691
+      2   - S W rq5 0608 0 4 f0080000 eb83693d
+      2   - S W rq5 06a0 0 2 00000000 117697cd
+      2   - S W rq5 06a2 0 2 00000000 117697cd
+      2   - S W rq5 06a4 0 2 00000000 117697cd
+Reading: the 7 MAC RX writes (0x0100 .. 0x010C) are deleted at each of the 2 stream starts (the link probe and
+the stream); their reads go with them, and the 12 / 8 BB reads of configure() (8 where no DFIR is written).
+The one changed write, 0x001D, is Cpu8822b::load's read-modify-write of bit 0 (src/cpu88xx.cpp:42), before
+configure() and the same code in both builds: the byte's upper bits read 0x0 in one run and 0xF in the other.
+Every other write matches in request, address, index, length and payload. The BB registers main re-reads after
+Cpu8822b::load equal the snapshot taken before it (the writes built from them are identical).
 
 ## Run names
-base = main 554f6dd; pr39 = rate20-bw20-dfir 2383bf2; w20 = pr39 with RxSettings::wide = false (20 MHz channel,
+base = main 554f6dd; pr39 = rate20-bw20-dfir 2383bf2; w20 = pr39 with RxSettings::wide = false (a 20 MHz channel:
 the positive control for frozen runs); mix-taps20 = BW20 0x948/0x94c taps with 0xc20/0xe20[31] = 0;
-mix-n20only = BW40 taps with 0xc20/0xe20[31] = 1 (scratch builds, not committed); fix = pr39 + dfir_for(agc).
-cw15: RX 5195 MHz, tone at -15 MHz (image +5); cw15p: RX 5225, tone ch48 = +15 MHz (image -5).
-Fixed gain (Receiver default, CCA off) unless --agc. TX: wsdr_txprobe --gain 0, 3 s; reset after each run.
-Captures (cs16, path A) not kept in the repo.
+mix-n20only = BW40 taps with 0xc20/0xe20[31] = 1 (scratch builds, not committed); fix = pr39 + dfir_for(agc);
+both = fix merged with PR 40. cw15: RX 5195 MHz, tone at -15 MHz (image +5); cw15p: RX 5225, ch48 tone at +15 MHz
+(image -5). Fixed gain (the Receiver's default, CCA off) unless --agc. Captures (cs16, path A) are not kept.
