@@ -85,6 +85,8 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
   Reg &r = _s.reg();
   std::optional<C2hRxPath> rx; // its constructor reads registers: built inside the try (unplug -> error)
   La8822b la(r);
+  LaRingCfg la_cfg = _c.la;
+  la_cfg.filter_rx = false; // rx->apply(true) sets the same MAC RX path just before each configure()
   Cpu8822b cpu(r);
   InOrderReader rd(_s.handle(), _s.context(), _c.depth);
   const uint32_t period5 = 512u << (_c.la.rate_sel + _c.clk_shift);
@@ -188,7 +190,7 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
       r.w8(0x0100, cr);
     }
     rx->apply(true); // MAC RX on, no frames accepted: the LA writer needs it
-    la.configure(_c.la);
+    la.configure(la_cfg);
     for (auto &g : igi_reg)
       g.keep = r.r8(g.reg) & 0x80;
     prog = igi_reg[0].keep == igi_reg[1].keep ? std::span<const Step>(kBoth) : std::span<const Step>(kEach);
