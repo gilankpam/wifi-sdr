@@ -1,0 +1,8 @@
+# RxStatus::stale / BankMeta::stale (8812BU, USB 3 bus 8, 40 MS/s, 2026-12-09); wsdr_rxtest --rate 1
+# stale = the Receiver's count; stale_seen = banks the sink got with BankMeta::stale set.
+
+A test build with a -20 us wait (the chip sends each bank before the ADC is done with it), 15 s:
+"banks":32776 "restarts":50 "drops":30820 "seq_bad":0 "stale":15844 "stale_seen":15844 
+
+This branch (4 us wait), 30 s:
+"banks":146308 "restarts":0 "drops":0 "seq_bad":0 "stale":0 "stale_seen":0 

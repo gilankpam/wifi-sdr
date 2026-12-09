@@ -429,3 +429,9 @@ Evidence: `evidence/phase0/doctor-8812bu-ch{6,1}.{jsonl,stderr}`, `evidence/phas
   (7.0's libc++ breaks libusb 1.0.29's backend).
 - Chrome for Testing on Linux, USB 3: depth 512 takes 40 MS/s from 2.0-2.7 % dropped banks to 0.003-0.14 % (median 0.04 %); libusb's own
   reader stays at 6 %. Pauses up to ~50 ms are absorbed by the ring. `evidence/web/`.
+
+## 2026-12-09 — Stale banks reported; a lead on the RX-DMA stall (#41)
+- `BankMeta::stale` and `RxStatus::stale` (after fpvDROID PR 58): the stream's stale-bank check reaches a Receiver's sink.
+  With a -20 us test wait 15 844 banks were flagged and the sink saw all of them; at the 4 us wait, 0 in 30 s.
+  `evidence/stale/`.
+- FINDINGS "The RX-DMA stall": fpvDROID's measurements of what sets it off (their `c2h-wedge.md`).

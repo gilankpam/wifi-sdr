@@ -43,7 +43,7 @@ Chrome or Edge; on Linux the adapter must not be held by a kernel driver (unbind
 const $ = (id) => document.getElementById(id);
 const FILTERS = [[0x0bda, 0xb812], [0x0bda, 0xc812], [0x0bda, 0xa81a], [0x2357, 0x0115], [0x2357, 0x012d], [0x2357, 0x0138]]
   .map(([vendorId, productId]) => ({ vendorId, productId }));
-const SHOW = ['state', 'msps', 'banks', 'restarts', 'drops', 'gaps', 'gap_banks', 'seq_bad', 'stamp_err_max_us', 'gapped', 'gave_up'];
+const SHOW = ['state', 'msps', 'banks', 'restarts', 'drops', 'stale', 'gaps', 'gap_banks', 'seq_bad', 'stamp_err_max_us', 'gapped', 'gave_up'];
 // what a test reads: window.wsdr.events (every JSON event), window.wsdr.logs (every log line), window.wsdr.cmd(text)
 const wsdr = (window.wsdr = { events: [], logs: [], ready: false, cmd: (text) => worker.postMessage({ t: 'cmd', text }) });
 const log = (text, bad) => {

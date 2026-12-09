@@ -150,7 +150,7 @@ int main(int argc, char **argv) {
   uint32_t stamp_gen = 0;
   // BankMeta::gap: banks missing, the banks that had some before them, and banks whose seq did not follow the
   // run's previous one by 1 + gap (must stay 0)
-  uint64_t gap_banks = 0, gap_events = 0, seq_bad = 0, seq_prev = 0;
+  uint64_t gap_banks = 0, gap_events = 0, seq_bad = 0, seq_prev = 0, stale_seen = 0;
   std::vector<double> holes; // continuous runs: from one run's last sample to the next run's first (a restart's hole)
   double prev_bank_s = 0; // the previous bank's length, mode and sweep step (sink thread only)
   bool prev_gapped = false;
@@ -210,6 +210,7 @@ int main(int argc, char **argv) {
     prev_step = m.step;
     seq_prev = m.seq;
     gap_banks += m.gap;
+    stale_seen += m.stale;
     gap_events += m.gap > 0;
 
     stamp_age_max = std::max(stamp_age_max, utc_now() - (m.t_utc + bank_s));
@@ -316,10 +317,10 @@ int main(int argc, char **argv) {
       retuned = true;
     }
     const RxStatus st = rx.status();
-    std::printf("{\"ev\":\"status\",\"state\":\"%s\",\"banks\":%llu,\"restarts\":%llu,\"drops\":%llu,\"channel\":%d,\"width\":%d,"
+    std::printf("{\"ev\":\"status\",\"state\":\"%s\",\"banks\":%llu,\"restarts\":%llu,\"drops\":%llu,\"stale\":%llu,\"channel\":%d,\"width\":%d,"
                 "\"centre\":%.0f,\"fs\":%.0f,\"gapped\":%d,\"ship_max_us\":%.1f,\"error\":\"%s\"}\n", rx_state_name(st.state),
                 static_cast<unsigned long long>(st.banks), static_cast<unsigned long long>(st.restarts),
-                static_cast<unsigned long long>(st.drops), st.channel,
+                static_cast<unsigned long long>(st.drops), static_cast<unsigned long long>(st.stale), st.channel,
                 st.width, st.centre_hz, st.fs, st.gapped ? 1 : 0, st.ship_max_us, st.error.c_str());
     std::fflush(stdout);
     if (st.state == RxState::Lost || st.state == RxState::Error)
@@ -370,12 +371,13 @@ int main(int argc, char **argv) {
                 pc(holes, 0) * 1e3, pc(holes, .5) * 1e3, pc(holes, .95) * 1e3, pc(holes, 1) * 1e3);
   }
   std::printf("{\"ev\":\"rxtest\",\"banks\":%llu,\"msps\":%.2f,\"gens\":%llu,\"restarts\":%llu,\"drops\":%llu,\"gap_banks\":%llu,"
-              "\"gap_events\":%llu,\"seq_bad\":%llu,\"stalls\":%llu,\"gain_retries\":%u,\"sink_mean_us\":%.2f,"
+              "\"gap_events\":%llu,\"seq_bad\":%llu,\"stale\":%llu,\"stale_seen\":%llu,\"stalls\":%llu,\"gain_retries\":%u,\"sink_mean_us\":%.2f,"
               "\"sink_max_us\":%.1f,\"stamp_err_max_us\":%.1f,\"stamp_age_max_us\":%.1f,\"t_utc_first\":%.6f,\"state\":\"%s\",\"gave_up\":\"%s\",\"error\":\"%s\",\"last_fault\":\"%s\"}\n",
               static_cast<unsigned long long>(banks.load()), banks * kBank / el / 1e6,
               static_cast<unsigned long long>(gens.load()), static_cast<unsigned long long>(st.restarts),
               static_cast<unsigned long long>(st.drops), static_cast<unsigned long long>(gap_banks),
               static_cast<unsigned long long>(gap_events), static_cast<unsigned long long>(seq_bad),
+              static_cast<unsigned long long>(st.stale), static_cast<unsigned long long>(stale_seen),
               static_cast<unsigned long long>(stalls), st.gain_retries,
               banks ? sink_ns / 1e3 / banks : 0.0, sink_max_ns / 1e3, stamp_err_max * 1e6, stamp_age_max * 1e6, stamp_utc_first, rx_state_name(st.state), rx_gave_up_name(st.gave_up), st.error.c_str(), st.last_fault.c_str());
   rx.close();
