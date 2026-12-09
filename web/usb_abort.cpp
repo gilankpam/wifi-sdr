@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 // Transfer cancellation for the web build (linked with --wrap=libusb_cancel_transfer and
-// --wrap=libusb_submit_transfer, web/CMakeLists.txt). From gilankpam/kepyur web/usb_abort.cpp (GPL-2.0).
+// --wrap=libusb_submit_transfer and --wrap=libusb_close, web/CMakeLists.txt). From gilankpam/kepyur web/usb_abort.cpp (GPL-2.0).
 // The stream's own reads go through src/bulkin_js.h, which aborts its reads itself; this covers any other
 // queued libusb bulk-IN read that is cancelled.
 //
@@ -20,6 +20,7 @@
 
 extern "C" int __real_libusb_cancel_transfer(libusb_transfer *t);
 extern "C" int __real_libusb_submit_transfer(libusb_transfer *t);
+extern "C" void __real_libusb_close(libusb_device_handle *h);
 
 namespace {
 std::mutex g_m;
@@ -32,6 +33,15 @@ extern "C" int __wrap_libusb_submit_transfer(libusb_transfer *t) {
     g_aborted.erase(t->dev_handle);
   }
   return __real_libusb_submit_transfer(t);
+}
+
+// A closed handle's address may be reused by the next open: forget it.
+extern "C" void __wrap_libusb_close(libusb_device_handle *h) {
+  {
+    std::lock_guard<std::mutex> l(g_m);
+    g_aborted.erase(h);
+  }
+  __real_libusb_close(h);
 }
 
 extern "C" int __wrap_libusb_cancel_transfer(libusb_transfer *t) {

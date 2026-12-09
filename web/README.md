@@ -34,19 +34,20 @@ Things the browser needs:
 - **The stream's bulk-IN reads** don't go through libusb (`src/bulkin_js.h`, `site/wsdr_bulkin.js`).
   - JavaScript keeps `depth` `transferIn()` calls in flight. Each one completes into its own slot of a ring in the wasm heap and is flagged with an atomic, which the stream thread waits on.
   - A slot is reused only after the stream has released it, so a page that pauses holds the reads back instead of having its unread data overwritten.
+  - `start()` returns once JavaScript has posted the first reads, as the native reader's does, so the drain and the chip's start that follow have a queue.
   - Stopping releases and claims the interface, because WebUSB can't cancel a transfer.
   - **One adapter per page.** The reader reads from the one opened adapter: WebUSB can't tell it which libusb handle the stream is on, and every 8812BU has the same serial.
 - **Control transfers and the bring-up** use libusb's Emscripten backend (`external/libusb`, v1.0.29), with JSPI so that blocking libusb calls wait on WebUSB promises.
 
-## Measured (Chrome for Testing 158 / Playwright, Linux, 8812BU; `evidence/web/`)
+## Measured (Chrome for Testing 158 / Playwright, Linux, 8812BU; `evidence/web/`, `evidence/web/review*/`)
 
-**USB 3, 60 s at 40 MS/s and 20 s at 20, 10, 5 and 2.5 MS/s:** 0 restarts at every rate, and at most 0.02 % of banks dropped (0 at 20 MS/s and below). By reader and depth:
+**USB 3, 60 s at 40 MS/s and 20 s at 20, 10, 5 and 2.5 MS/s:** 0 restarts at every rate, and at most 0.14 % of banks dropped (0 at 20 MS/s and below). By reader and depth:
 
 | | 40 MS/s | 20 MS/s |
 |---|---|---|
-| JS reader, depth 512 (the default here) | 22 and 70 of 293k (two 60 s runs); 7 and 19 in 20 s | 0 |
-| JS reader, depth 256 (the native default) | 2.2–2.7 % | 0.02–0.03 % |
-| libusb's reader, 256 or 512 | 5.9–6.0 % | 0.36–0.45 % |
+| JS reader, depth 512 (the default here) | 0.003–0.14 %, median 0.04 % (24 runs of 20–60 s) | 0 |
+| JS reader, depth 256 (the native default) | 2.0–2.7 % | 0.02–0.03 % |
+| libusb's reader, 256 or 512 | 5.9–6.0 % | 0.30–0.45 % |
 
 - **Every reader runs without restarts** since #42 dropped late banks instead of restarting. kepyur measured libusb's reader at 90.8 % of banks with 11 restarts in 20 s, before that change.
 - **Depth 1024 hits the kernel's usbfs budget.** 1024 × 16 KiB is the whole 16 MiB, so Chrome refuses the last reads. Before the reader kept what it got (as the native one does), that restarted the stream 224 times in 20 s. Now it runs with what was posted (1,005 reads here), with 0 drops. The web build uses 512 at every rate on the 8812BU, which is 8 MiB.

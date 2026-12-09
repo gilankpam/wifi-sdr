@@ -740,8 +740,8 @@ One unit, desktop, USB 3 and USB 2 alike (`wsdr_probe shipbench`, 200 reps each)
 - The Receiver runs unchanged as WebAssembly. Control transfers go through libusb's Emscripten backend; the
   stream's bulk-IN reads are posted from JavaScript into a ring in the wasm heap (`src/bulkin_js.h`, after
   kepyur), with back-pressure: a slot is reused only after the stream released it.
-- Chrome for Testing 158 on Linux, USB 3, the JS reader at depth 512: 40 MS/s 22 and 70 of 293k banks dropped in two 60 s runs,
-  20 MS/s and below none, 0 restarts anywhere. At depth 256 (the native default) 40 MS/s dropped 2.2-2.7 %;
+- Chrome for Testing 158 on Linux, USB 3, the JS reader at depth 512: 40 MS/s 0.003-0.14 % of the banks dropped (median 0.04 %, 24 runs),
+  20 MS/s and below none, 0 restarts anywhere. At depth 256 (the native default) 40 MS/s dropped 2.0-2.7 %;
   libusb's own reader 5.9-6.0 % at 256 or 512. A completion reaches the page later than through usbfs, so the
   web build posts 512 at every rate (8 MiB; at 1024, the kernel's whole usbfs budget, the last submits fail and the reader keeps what it got).
 - Back-pressure: page pauses up to ~50 ms cost nothing at 40 MS/s (the ring holds them); 100 ms ones dropped

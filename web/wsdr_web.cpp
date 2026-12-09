@@ -121,7 +121,7 @@ private:
     in >> op;
     try {
       if (op == "open" || op == "set") {
-        RxSettings s = _rx ? _rx->settings() : RxSettings{};
+        RxSettings s = op == "set" && _rx ? _rx->settings() : RxSettings{}; // (open: the defaults, depth too)
         in >> s.rate_sel >> s.freq;
         if (int depth = 0; in >> depth)
           s.depth = depth; // transfers kept in flight (0: the Receiver's default)

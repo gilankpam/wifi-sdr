@@ -91,7 +91,7 @@ TX is out of scope. The chips have no arbitrary-IQ transmit path (see `notes/tx-
   channels (paths A and B) on both adapters.
 - **`wsdr_tcp`**: an rtl_tcp server for the 8812BU on USB 2. It resamples to any client rate.
 - **In a browser** ([web/](web/README.md)): the Receiver as WebAssembly over WebUSB, with a test page that
-  streams and shows a spectrum, in Chrome or Edge with nothing installed. 40 MS/s on USB 3 drops 0.01-0.02 % of the
+  streams and shows a spectrum, in Chrome or Edge with nothing installed. 40 MS/s on USB 3 drops about 0.04 % of the
   banks on Linux.
 - **Recorders**: `wsdr_probe stream --out` (8812BU) and `wsdr_cu stream --out` (8812CU) write
   `PREFIX.cs16` (int16 I,Q, 12-bit << 4) plus `PREFIX.json`; `--raw` writes the LA words packed

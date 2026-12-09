@@ -1,0 +1,48 @@
+# After the rebase onto #44 (4 us wait) and the second review's fixes, 2026-12-09. USB 3 dongle, 5190 MHz, 40 MS/s
+# unless noted; depth 512 (the web default) unless noted. run.mjs / Chrome for Testing 158.
+
+## The wait (#44) in the browser, A/B, 30 s each (Q: before the review fixes; g20 = a build with the 20 us wait)
+Q1-g4   banks=146258 restarts=0 drops=79 seq_bad=0 gens=1 stalls=0
+Q1-g20  banks=146280 restarts=0 drops=64 seq_bad=0 gens=1 stalls=0
+Q2-g4   banks=146258 restarts=0 drops=84 seq_bad=0 gens=1 stalls=0
+Q2-g20  banks=146262 restarts=0 drops=69 seq_bad=0 gens=1 stalls=0
+Q3-g4   banks=146321 restarts=0 drops=33 seq_bad=0 gens=1 stalls=0
+Q3-g20  banks=146309 restarts=0 drops=40 seq_bad=0 gens=1 stalls=0
+
+## The second review's fixes against the commit before them (913562c), alternated, 30 s each
+T1-new  banks=146306 restarts=0 drops=24 seq_bad=0 gens=1 stalls=0
+T1-prev banks=146310 restarts=0 drops=37 seq_bad=0 gens=1 stalls=0
+T2-new  banks=146268 restarts=0 drops=55 seq_bad=0 gens=1 stalls=0
+T2-prev banks=146252 restarts=0 drops=82 seq_bad=0 gens=1 stalls=0
+T3-new  banks=146320 restarts=0 drops=4 seq_bad=0 gens=1 stalls=0
+T3-prev banks=146241 restarts=0 drops=96 seq_bad=0 gens=1 stalls=0
+T4-new  banks=146301 restarts=0 drops=29 seq_bad=0 gens=1 stalls=0
+T4-prev banks=146355 restarts=0 drops=5 seq_bad=0 gens=1 stalls=0
+
+## Checks
+R-40         40 MS/s 30 s
+    banks=146193 restarts=0 drops=134 seq_bad=0 gens=1 stalls=0
+R1-40b       40 MS/s 30 s
+    banks=146224 restarts=0 drops=99 seq_bad=0 gens=1 stalls=0
+R2-40b       40 MS/s 30 s
+    banks=146234 restarts=0 drops=98 seq_bad=0 gens=1 stalls=0
+R3-40b       40 MS/s 30 s
+    banks=146126 restarts=0 drops=198 seq_bad=0 gens=1 stalls=0
+R-40to20     40 -> 20 MS/s set()
+    banks=75774 restarts=0 drops=26 seq_bad=0 gens=2 stalls=0
+R-20to5      20 -> 5 MS/s set()
+    banks=32338 restarts=0 drops=0 seq_bad=0 gens=2 stalls=0
+R-40-s100    100 ms stalls each second
+    banks=91822 restarts=0 drops=5631 seq_bad=0 gens=1 stalls=19
+R-lu-20      libusb's reader (-DWSDR_JS_BULKIN=OFF), 20 MS/s
+    banks=48520 restarts=0 drops=209 seq_bad=0 gens=1 stalls=0
+R2-40-d1024  depth 1024, the fallback before the first-batch fix (restarts)
+    banks=36134 restarts=2 drops=0 seq_bad=0 gens=1 stalls=0  [bulk-IN: NetworkError: Failed to execute 'transferIn' on 'USBDevice': A transfer error has occurred.; running with 1005 reads in flight]
+S1-d1024     depth 1024, first-batch fallback
+    banks=48543 restarts=0 drops=0 seq_bad=0 gens=1 stalls=0  [21.6 ms after the post; running with 1005 reads in flight]
+S2-d1024     depth 1024
+    banks=48538 restarts=0 drops=0 seq_bad=0 gens=1 stalls=0  [20.1 ms after the post; running with 1005 reads in flight]
+S3-d1024     depth 1024
+    banks=48539 restarts=0 drops=0 seq_bad=0 gens=1 stalls=0  [20.2 ms after the post; running with 1005 reads in flight]
+
+Depth-512 40 MS/s runs without stalls, all of evidence/web*: 24 runs, 0.003-0.14 % of banks dropped, median 0.04 %.

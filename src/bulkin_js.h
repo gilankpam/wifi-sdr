@@ -11,6 +11,8 @@
 //
 // The page's module supplies two functions, called on the module's main thread (wsdr_bulkin.js implements them):
 //   Module.wsdrBulkStart(ctl, done, len, status, buf, ring, depth, slot_bytes)
+//       once the first reads are posted: HEAP32[ctl/4 + 2] = reads in flight, then Atomics.store + notify
+//       HEAP32[ctl/4 + 1] = 1; HEAP32[ctl/4 + 2] drops if the browser refuses some of them for memory (~20 ms on);
 //       keep up to `depth` transferIn(4, slot_bytes) in flight on the opened device. The n-th to complete (counted
 //       from 0) goes to ring slot n % ring, and a transfer is submitted only once the slot it may land in is free
 //       (HEAP32[done/4 + slot] == 0: release() clears it and notifies), so a stream that stops reading holds the
@@ -34,6 +36,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 namespace wsdr {
@@ -47,26 +50,40 @@ public:
   ~InOrderReader() {
     stop();
     if (_sh && !_sh->idle())
-      (void)_sh.release(); // JavaScript never acknowledged the stop and may still write here: leave it allocated
+      orphan(std::move(_sh));
   }
 
+  // Returns once JavaScript has posted the first reads (as the native start() has submitted them), so a drain and
+  // the chip's start that follow have a queue: up to 1 s (it finds the device first).
   void start() {
     stop();
-    if (!_sh || !_sh->idle()) {
-      (void)_sh.release(); // (a block whose stop JavaScript never acknowledged is left to it)
+    sweep_orphans();
+    if (_sh && !_sh->idle())
+      orphan(std::move(_sh));
+    if (!_sh)
       _sh = std::make_unique<Shared>(_ring, _bytes);
-    }
     for (auto &d : _sh->done)
       d = 0;
     _head = 0;
     _sh->ctl[0] = 0;
+    _sh->ctl[1] = 0;
+    _sh->ctl[2] = 0;
     _running = true;
     MAIN_THREAD_ASYNC_EM_ASM({ Module.wsdrBulkStart($0, $1, $2, $3, $4, $5, $6, $7); }, _sh->ctl, _sh->done.data(),
                              _sh->len.data(), _sh->status.data(), _sh->buf.data(), _ring, _depth,
                              static_cast<int>(_bytes));
+    const auto dl = std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
+    while (__atomic_load_n(&_sh->ctl[1], __ATOMIC_ACQUIRE) == 0 && std::chrono::steady_clock::now() < dl)
+      emscripten_atomic_wait_u32(&_sh->ctl[1], 0, 5'000'000);
   }
 
-  size_t depth() const { return static_cast<size_t>(_depth); } // transferIn kept in flight (at most)
+  // Transfers JavaScript keeps in flight. Below the depth asked for once the browser refused some of the first
+  // reads for (usbfs) memory, as the native reader's; but Chrome refuses them ~20 ms after the post, after the
+  // stream has read this (StreamStats::depth): wsdr_bulkin.js logs the shortfall itself.
+  size_t depth() const {
+    const uint32_t n = _sh ? __atomic_load_n(&_sh->ctl[2], __ATOMIC_ACQUIRE) : 0;
+    return n ? n : static_cast<size_t>(_depth);
+  }
   // Transfers completed and waiting at the head.
   size_t ready() {
     size_t n = 0;
@@ -107,7 +124,7 @@ public:
         release();
   }
   // Waits for JavaScript to acknowledge (it aborts what is in flight: up to ~1 s); past 3 s the reader gives up
-  // waiting, and its memory is never freed (start() and the destructor leave it to JavaScript).
+  // waiting, and its memory goes on a list (orphan) until JavaScript has acknowledged: it may still write there.
   void stop() {
     if (!_running)
       return;
@@ -126,8 +143,27 @@ private:
     std::vector<uint32_t> done;
     std::vector<int32_t> len, status;
     std::vector<uint8_t> buf;
-    alignas(8) uint32_t ctl[2] = {1, 0}; // [0]: JavaScript idle
+    alignas(8) uint32_t ctl[4] = {1, 0, 0, 0}; // [0] JavaScript idle, [1] first reads posted, [2] reads in flight
   };
+  // Blocks whose stop JavaScript has not acknowledged yet, freed by a later start() once it has (a block is
+  // 2 x depth x 16 KiB in a heap of fixed size).
+  static std::mutex &orphans_m() {
+    static std::mutex m;
+    return m;
+  }
+  static std::vector<std::unique_ptr<Shared>> &orphans() {
+    static std::vector<std::unique_ptr<Shared>> v;
+    return v;
+  }
+  static void orphan(std::unique_ptr<Shared> sh) {
+    std::lock_guard<std::mutex> l(orphans_m());
+    orphans().push_back(std::move(sh));
+  }
+  static void sweep_orphans() {
+    std::lock_guard<std::mutex> l(orphans_m());
+    auto &v = orphans();
+    v.erase(std::remove_if(v.begin(), v.end(), [](const std::unique_ptr<Shared> &b) { return b->idle(); }), v.end());
+  }
   size_t slot(uint64_t n) const { return static_cast<size_t>(n % static_cast<uint64_t>(_ring)); }
 
   int _depth, _ring;

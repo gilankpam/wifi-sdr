@@ -9,7 +9,8 @@
             ],
             "urls": [
                 "http://localhost:8093",
-                "http://localhost:8094"
+                "http://localhost:8094",
+                "http://localhost:8095"
             ]
         }
     ]

@@ -8,9 +8,11 @@
 #include <stdarg.h>
 
 int wsdr_libusb_fcntl(int fd, int cmd, ...) {
+  if (cmd == F_GETFL || cmd == F_GETFD) /* (no third argument: read none) */
+    return fcntl(fd, cmd);
   va_list ap;
   va_start(ap, cmd);
-  const long arg = va_arg(ap, long);
+  const int arg = va_arg(ap, int); /* F_SETFL / F_SETFD / F_DUPFD: an int (libusb uses no other) */
   va_end(ap);
   const int r = fcntl(fd, cmd, arg);
   if (r == -1 && cmd == F_SETFL && errno == EINVAL && (arg & O_NONBLOCK))

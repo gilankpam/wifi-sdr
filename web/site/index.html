@@ -44,8 +44,8 @@ const $ = (id) => document.getElementById(id);
 const FILTERS = [[0x0bda, 0xb812], [0x0bda, 0xc812], [0x0bda, 0xa81a], [0x2357, 0x0115], [0x2357, 0x012d], [0x2357, 0x0138]]
   .map(([vendorId, productId]) => ({ vendorId, productId }));
 const SHOW = ['state', 'msps', 'banks', 'restarts', 'drops', 'gaps', 'gap_banks', 'seq_bad', 'stamp_err_max_us', 'gapped', 'gave_up'];
-// what a test reads: window.wsdr.events (every JSON event), window.wsdr.cmd(text)
-const wsdr = (window.wsdr = { events: [], ready: false, cmd: (text) => worker.postMessage({ t: 'cmd', text }) });
+// what a test reads: window.wsdr.events (every JSON event), window.wsdr.logs (every log line), window.wsdr.cmd(text)
+const wsdr = (window.wsdr = { events: [], logs: [], ready: false, cmd: (text) => worker.postMessage({ t: 'cmd', text }) });
 const log = (text, bad) => {
   const d = document.createElement('div');
   d.textContent = text;
@@ -61,7 +61,7 @@ const refresh = async () => { $('open').disabled = !(wsdr.ready && (await grante
 worker.onmessage = ({ data: m }) => {
   if (m.t === 'ready') { wsdr.ready = true; log('module ready'); refresh(); }
   else if (m.t === 'fatal') log('fatal: ' + m.msg, true);
-  else if (m.t === 'log') { if (!/^devourer|^\[/.test(m.text)) log(m.text); }
+  else if (m.t === 'log') { wsdr.logs.push(m.text); if (!/^devourer|^\[/.test(m.text)) log(m.text); }
   else if (m.t === 'ev') onEvent(JSON.parse(m.json));
 };
 function onEvent(e) {

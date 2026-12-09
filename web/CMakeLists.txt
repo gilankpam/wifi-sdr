@@ -33,7 +33,7 @@ target_link_directories(wsdr_web PRIVATE ${LIBUSB_PREFIX}/lib)
 target_link_options(wsdr_web PRIVATE ${WSDR_EXC} -sJSPI -lembind -sENVIRONMENT=web,worker -sMODULARIZE -sEXPORT_ES6
   -sINITIAL_MEMORY=256MB -sSTACK_SIZE=1MB -sDEFAULT_PTHREAD_STACK_SIZE=1MB -sPTHREAD_POOL_SIZE=12
   -sEXPORT_NAME=createWsdr
-  -Wl,--wrap=libusb_cancel_transfer -Wl,--wrap=libusb_submit_transfer
+  -Wl,--wrap=libusb_cancel_transfer -Wl,--wrap=libusb_submit_transfer -Wl,--wrap=libusb_close
   -sEXPORTED_FUNCTIONS=_wsdr_init,_wsdr_cmd,_malloc,_free
   -sEXPORTED_RUNTIME_METHODS=stringToNewUTF8,UTF8ToString,HEAPU8,HEAP32)
 set_target_properties(wsdr_web PROPERTIES SUFFIX ".js")

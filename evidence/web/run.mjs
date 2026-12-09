@@ -30,6 +30,7 @@ while (Date.now() - t0 < Number(secs) * 1000 + 15000) {
 }
 const logs = await page.evaluate(() => [...document.querySelectorAll('#log div')].map((d) => d.textContent).reverse());
 console.log('-- page log:\n' + logs.join('\n'));
+console.log('-- warnings:\n' + (await page.evaluate(() => window.wsdr.logs.filter((t) => /usbfs|warn|short/i.test(t)))).join('\n'));
 await page.evaluate(() => window.wsdr.cmd('close'));
 await page.waitForTimeout(1500);
 await browser.close();
