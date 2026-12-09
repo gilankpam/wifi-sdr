@@ -132,7 +132,13 @@ private:
         }
         close();
         _rx = std::make_unique<Receiver>(std::make_shared<Logger>());
-        open(s);
+        try {
+          open(s);
+        } catch (...) {
+          close(); // (no Receiver left that never opened: a later set opens anew)
+          to_page("{\"ev\":\"closed\"}");
+          throw;
+        }
       } else if (op == "stall") {
         int ms = 0, every = 0;
         in >> ms >> every;
@@ -191,6 +197,7 @@ private:
       _rx->close();
       _rx.reset();
     }
+    _st.reset(); // (after the Receiver: its sink, which writes here, has stopped)
   }
 
   // The stream thread: count, check the stamps and seq, and fold every 8th bank's first 256 samples into the
@@ -269,21 +276,20 @@ private:
     _last = now;
     const RxStatus r = _rx->status();
     const uint64_t banks = _st->banks;
-    char b[640];
+    char b[640]; // (every field but the error: well under 640)
     std::snprintf(b, sizeof b,
                   "{\"ev\":\"status\",\"t\":%.1f,\"state\":\"%s\",\"banks\":%llu,\"msps\":%.2f,\"restarts\":%llu,"
                   "\"drops\":%llu,\"gaps\":%llu,\"gap_banks\":%llu,\"seq_bad\":%llu,\"gens\":%llu,\"stalls\":%llu,\"stamp_err_max_us\":%.1f,"
-                  "\"fs\":%.0f,\"centre\":%.0f,\"width\":%d,\"gapped\":%d,\"gave_up\":\"%s\",\"error\":\"%s\"}",
+                  "\"fs\":%.0f,\"centre\":%.0f,\"width\":%d,\"gapped\":%d,\"gave_up\":\"%s\",\"error\":\"",
                   std::chrono::duration<double>(now - _t0).count(), rx_state_name(r.state),
                   static_cast<unsigned long long>(banks), (banks - _last_banks) * Stream8822b::kBankSamples / dt / 1e6,
                   static_cast<unsigned long long>(r.restarts), static_cast<unsigned long long>(r.drops),
                   static_cast<unsigned long long>(_st->gaps.load()), static_cast<unsigned long long>(_st->gap_banks.load()),
                   static_cast<unsigned long long>(_st->seq_bad.load()), static_cast<unsigned long long>(_st->gens.load()),
                   static_cast<unsigned long long>(_st->stalls.load()),
-                  _st->stamp_err_max * 1e6, r.fs, r.centre_hz, r.width, r.gapped ? 1 : 0, rx_gave_up_name(r.gave_up),
-                  esc(r.error).c_str());
+                  _st->stamp_err_max * 1e6, r.fs, r.centre_hz, r.width, r.gapped ? 1 : 0, rx_gave_up_name(r.gave_up));
     _last_banks = banks;
-    to_page(b);
+    to_page(b + esc(r.error) + "\"}"); // (the error after the buffer: it has no length limit)
   }
 
   std::mutex _m;

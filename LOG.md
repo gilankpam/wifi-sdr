@@ -427,5 +427,5 @@ Evidence: `evidence/phase0/doctor-8812bu-ch{6,1}.{jsonl,stderr}`, `evidence/phas
 - `web/`: wsdrcore as WebAssembly over WebUSB plus a test page. The stream's reads are posted from JavaScript
   (`src/bulkin_js.h`, from gilankpam/wifi-sdr kepyur-base), here with back-pressure. Emscripten 4.0.12
   (7.0's libc++ breaks libusb 1.0.29's backend).
-- Chrome for Testing on Linux, USB 3: depth 512 takes 40 MS/s from 2.4 % dropped banks to 0.02 %; libusb's own
+- Chrome for Testing on Linux, USB 3: depth 512 takes 40 MS/s from 2.4 % dropped banks to 0.01-0.02 %; libusb's own
   reader stays at 6 %. Pauses up to ~50 ms are absorbed by the ring. `evidence/web/`.

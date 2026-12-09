@@ -14,7 +14,12 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/ja
   '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.ttf': 'font/ttf', '.bmp': 'image/bmp' };
 
 createServer(async (req, res) => {
-  const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '');
+  let path;
+  try {
+    path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '');
+  } catch {
+    return res.writeHead(400).end('bad request');
+  }
   const file = join(root, path.endsWith('/') ? path + 'index.html' : path);
   if (!file.startsWith(root)) return res.writeHead(403).end();
   try {

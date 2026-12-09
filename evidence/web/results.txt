@@ -56,13 +56,13 @@ I-js-40-s200       JS d512 40 stall 200:2000
     t=20 banks=87012 msps=33.55 restarts=9 drops=5494 gaps=2 gap_banks=5 seq_bad=0 gens=10 stalls=9 gapped=0 stamp_err_max_us=102.5   [USB 3, continuous to rate 1]
 I-js-5-s200        JS d512 5 MS/s stall 200:2000
     t=20 banks=12090 msps=4.24 restarts=0 drops=0 gaps=0 gap_banks=0 seq_bad=0 gens=1 stalls=9 gapped=0 stamp_err_max_us=638   [USB 3, continuous to rate 1]
-J-js-40-def        JS default(256) 40 MS/s 60 s [before the web default]
+J-js-40-def        JS default then (512 at >= 20 MS/s, 64 below) 40 MS/s 60 s
     t=60 banks=292877 msps=40 restarts=0 drops=70 gaps=12 gap_banks=70 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=102.5   [USB 3, continuous to rate 1]
-J-js-20-def        JS default(256) 20
+J-js-20-def        JS default then (512) 20
     t=20 banks=48740 msps=20 restarts=0 drops=0 gaps=0 gap_banks=0 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=204.8   [USB 3, continuous to rate 1]
-J-js-10-def        JS default(64) 10
+J-js-10-def        JS default then (64) 10
     t=20 banks=24278 msps=9.96 restarts=0 drops=97 gaps=18 gap_banks=97 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=409.6   [USB 3, continuous to rate 1]
-J-js-2.5-def       JS default(64) 2.5
+J-js-2.5-def       JS default then (64) 2.5
     t=20 banks=6093 msps=2.5 restarts=0 drops=0 gaps=0 gap_banks=0 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=278.9   [USB 3, continuous to rate 1]
 K-js-10-d512       JS d512 10
     t=20 banks=24369 msps=10 restarts=0 drops=0 gaps=0 gap_banks=0 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=409.6   [USB 3, continuous to rate 1]

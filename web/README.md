@@ -35,20 +35,21 @@ Things the browser needs:
   - JavaScript keeps `depth` `transferIn()` calls in flight. Each one completes into its own slot of a ring in the wasm heap and is flagged with an atomic, which the stream thread waits on.
   - A slot is reused only after the stream has released it, so a page that pauses holds the reads back instead of having its unread data overwritten.
   - Stopping releases and claims the interface, because WebUSB can't cancel a transfer.
+  - **One adapter per page.** The reader reads from the one opened adapter: WebUSB can't tell it which libusb handle the stream is on, and every 8812BU has the same serial.
 - **Control transfers and the bring-up** use libusb's Emscripten backend (`external/libusb`, v1.0.29), with JSPI so that blocking libusb calls wait on WebUSB promises.
 
 ## Measured (Chrome for Testing 158 / Playwright, Linux, 8812BU; `evidence/web/`)
 
-**USB 3, 60 s at 40 MS/s and 20 s at 20, 10, 5 and 2.5 MS/s:** 0 restarts at every rate, and at most 0.02 % of banks dropped (0 at 20 MS/s and below). The JS reader with the web build's default depth of 512:
+**USB 3, 60 s at 40 MS/s and 20 s at 20, 10, 5 and 2.5 MS/s:** 0 restarts at every rate, and at most 0.02 % of banks dropped (0 at 20 MS/s and below). By reader and depth:
 
 | | 40 MS/s | 20 MS/s |
 |---|---|---|
-| JS reader, depth 512 (the default here) | 70 / 293k dropped | 0 |
+| JS reader, depth 512 (the default here) | 22 and 70 of 293k (two 60 s runs); 7 and 19 in 20 s | 0 |
 | JS reader, depth 256 (the native default) | 2.2–2.7 % | 0.02–0.03 % |
 | libusb's reader, 256 or 512 | 5.9–6.0 % | 0.36–0.45 % |
 
 - **Every reader runs without restarts** since #42 dropped late banks instead of restarting. kepyur measured libusb's reader at 90.8 % of banks with 11 restarts in 20 s, before that change.
-- **Depth 1024 breaks the stream.** 1024 × 16 KiB is the kernel's whole usbfs budget, so Chrome's submits fail (224 restarts in 20 s). The web build uses 512 at every rate on the 8812BU, which is 8 MiB: one adapter per browser.
+- **Depth 1024 hits the kernel's usbfs budget.** 1024 × 16 KiB is the whole 16 MiB, so Chrome refuses the last reads. Before the reader kept what it got (as the native one does), that restarted the stream 224 times in 20 s. Now it runs with what was posted (1,005 reads here), with 0 drops. The web build uses 512 at every rate on the 8812BU, which is 8 MiB.
 - **A page that pauses** (`stall MS EVERY_MS`) costs nothing up to ~50 ms at 40 MS/s, because the ring holds it. 100 ms pauses dropped ~290 banks each, with no restart and no seq error. 200 ms pauses restarted the stream, as they do natively past ~50 ms.
 - **Live rate changes** (40→20, 20→5 MS/s): a new run without a restart.
 - **USB 2:** the link probe picks the same fastest continuous rate as the native build (2.5 MS/s on this host's port). 2.5 MS/s ran continuously and 20 MS/s gapped, both with 0 drops.
