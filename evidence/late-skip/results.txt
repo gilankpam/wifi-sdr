@@ -40,3 +40,9 @@ freeze 30 ms: 0 restarts (bank-drops 2, pin 10)
 freeze 50 ms: 0 restarts
 ## Soapy (python SoapySDR, 20 MS/s, the process frozen 30 ms 10 times)
 10 overflows reported, 0 restarts, 0 other errors
+
+## Second review's fixes (re-checked: clean 30 s at 40 MS/s 0 drops; stalls as above, 0 restarts)
+A trailer lost (the chip's RX FIFO overflowed) while the data parts came: injected with trlloss.c (LD_PRELOAD:
+every 500th 192-byte bulk-IN transfer completes empty), 40 MS/s, 15 s:
+  before: 60 trailers lost, 60 restarts ("framing: bank 483 part 4 len 16376")
+  after:  146 trailers lost, 0 restarts, 292 banks dropped in 146 gaps (the bank in hand and the trailer's)

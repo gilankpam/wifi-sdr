@@ -93,8 +93,10 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
   const uint32_t period5 = 512u << (_c.la.rate_sel + _c.clk_shift);
   const int32_t guard5 = _c.guard_us * 5;
   // StreamCfg::skip_late_us in fifths (never in gapped mode, where every round starts afresh)
-  const uint32_t skip5 =
-      _c.skip_late_us > 0 && !_c.gapped && !_c.synthetic ? static_cast<uint32_t>(std::max(1.0, _c.skip_late_us * 5)) : 0;
+  // (only with drop_late: a skipped bank is a dropped one to the stream)
+  const uint32_t skip5 = _c.drop_late && _c.skip_late_us > 0 && !_c.gapped && !_c.synthetic
+                             ? static_cast<uint32_t>(std::max(1.0, _c.skip_late_us * 5))
+                             : 0;
 
   uint8_t data_desc[24], trl_desc[24];
   desc(data_desc, kChunk);
@@ -379,6 +381,17 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
           overrun(framing() + " (the trailer after " + std::to_string(part) + " of 4 data parts)");
           trailer = true;
         }
+        // A data part where the trailer belongs: an overrun lost the trailer (and maybe more). Which bank and
+        // part this is cannot be told, so data parts are skipped up to the next trailer, whose bank is dropped
+        // too (below: the bank in hand is already dropped, so a seq jump drops up to the trailer's bank).
+        if (trailer && _c.drop_late && static_cast<size_t>(d.len) == 24 + kChunk) {
+          overrun(framing() + " (a data part where the trailer belongs)");
+          if (++strays_here > kMaxStrays)
+            throw std::runtime_error("framing: bank " + std::to_string(seq) + ": no trailer in " +
+                                     std::to_string(kMaxStrays) + " packets");
+          rd.release();
+          continue;
+        }
         const uint8_t *want = trailer ? trl_desc : data_desc;
         const size_t want_len = 24 + (trailer ? kTrailerPayload : kChunk);
         if (static_cast<size_t>(d.len) != want_len)
@@ -426,6 +439,11 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
             drop_why.clear();
             if (!whole)
               overrun("bank " + std::to_string(seq) + ": after lost banks (its packets may be another bank's)");
+          } else if (ts.skipped != st.skipped) {
+            // The count moved with no seq jump: banks were skipped and as many lost; what was read is not
+            // this bank alone
+            st.skipped = ts.skipped;
+            overrun("bank " + std::to_string(seq) + ": the chip's skip count moved without a seq jump");
           }
           bi.late_us = static_cast<int32_t>(ts.start5 - ts.target5) / 5.0;
           bi.ship_us = static_cast<int32_t>(ts.end5 - ts.start5) / 5.0;

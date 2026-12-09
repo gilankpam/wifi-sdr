@@ -492,9 +492,10 @@ void Receiver::worker() {
     c.live_igi = live_gain(cur, step >= 0) ? &_live_igi : nullptr;
     c.drop_late = true; // a bank the host collected too late is dropped, not a restart (BankMeta::gap)
     // The chip skips a bank it would start too late to ship whole before the ADC is back at it: period - guard
-    // - the link's shipping time (USB 2: what open() measured; USB 3: kShipUsb3Us), at least 5 us. Without the
+    // - the link's shipping time (USB 2: what open() measured, + kShipMargin for a continuous run; USB 3:
+    // kShipUsb3Us, already the slowest of continuous runs), at least 5 us. Without the
     // link's time (an unmeasured USB 2 link) it ships every bank, as before.
-    if (const double ship = _caps.superspeed ? kShipUsb3Us : _caps.ship_us; ship > 0)
+    if (const double ship = _caps.superspeed ? kShipUsb3Us : _caps.ship_us * kShipMargin; ship > 0)
       c.skip_late_us = std::max(5.0, Stream8822b::kBankSamples / fs * 1e6 - c.guard_us - ship);
     c.on_drop = [&](uint32_t, const std::string &) {
       std::lock_guard<std::mutex> l(_m);

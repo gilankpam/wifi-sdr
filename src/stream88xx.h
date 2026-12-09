@@ -67,7 +67,8 @@ struct StreamCfg {
   // go out whole before the ADC is back at its start, and shipping it would leave the next ones late too (a
   // pause then costs ~5x its overrun at 40 MS/s: the link has ~20 % headroom). The next bank goes on time;
   // the skipped ones are dropped banks (on_drop, StreamStats::skipped) and count towards drop_late's limit.
-  // About period - guard - the link's shipping time (Receiver::skip_late_us). 0: never; never in gapped mode.
+  // About period - guard - the link's shipping time (set by the Receiver). 0: never; never in gapped mode, and
+  // only with drop_late.
   double skip_late_us = 0;
   // Experiments only (fast-retune-probe, src/wsdr_hop.cpp); both off by default.
   Marks *marks = nullptr;         // 8822B: timestamps of the start and stop phases

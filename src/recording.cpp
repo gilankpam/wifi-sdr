@@ -315,9 +315,9 @@ bool Recorder::push(const uint8_t *bank, size_t bytes, uint32_t gap) {
   bool ok = false;
   if (_active.load() && bytes == _bank_bytes) {
     const uint64_t p = _put.load(std::memory_order_relaxed);
-    if (!_full && !_failed && gap) {
-      _full = true; // the stream lost banks before this one: the file ends before them
-      _gap = true;
+    if (gap) { // the stream lost banks before this one: the file ends before them (if it had not already)
+      if (!_full && !_failed)
+        _full = _gap = true;
       _dropped.fetch_add(gap, std::memory_order_relaxed);
     }
     if (!_full && !_failed && p - _got.load(std::memory_order_acquire) >= _ring_banks)
