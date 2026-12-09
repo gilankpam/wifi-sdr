@@ -418,3 +418,7 @@ Evidence: `evidence/phase0/doctor-8812bu-ch{6,1}.{jsonl,stderr}`, `evidence/phas
 - The restart's hole: 151 ms (100 ms pause + 30 ms drain) -> 38 ms (10 + 10); no start needed a retry at any
   setting tried, clean or after an overrun. `wsdr_rxtest` prints the holes. `request_usb3` force, tested on a
   chip set to "already tried" by hand. FINDINGS "Faults that need no restart".
+
+## 2026-12-09 — guard_us 4 at 40 MS/s (#41, fpvDROID PR 58)
+- No stale banks on this host at 20, 8 or 4 us (60 s each, twice); 4 us raises the margin from 4 to 20 us, which
+  is what a slower host needs. The Receiver uses it for continuous 40 MS/s on the 8812BU. `evidence/guard/`.

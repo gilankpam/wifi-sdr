@@ -729,6 +729,13 @@ One unit, desktop, USB 3 and USB 2 alike (`wsdr_probe shipbench`, 200 reps each)
   ~110 ms shorter. Every configuration started every run the first time, with no extra fault. The Receiver
   now pauses 10 ms and drains 10 ms after a fault; 30 ms after open or a re-open.
 
+### The wait before a bank ships at 40 MS/s (8822B, USB 3, 2026-12-09, `evidence/guard/`)
+- A 64 KiB bank ships in ~180 us of the 204.8 us before the ADC is back at it. With the old 20 us wait
+  (`StreamCfg::guard_us`) this host ended 4 us short of that; a host ~19 us slower (fpvDROID's LG G7) got
+  stale bank starts (1.9 % of samples). At 20, 8 and 4 us here: 0 stale banks in 293k each, no faults; 4 us
+  leaves 20 us to spare. The Receiver uses 4 us for continuous 40 MS/s on the 8812BU (fpvDROID PR 58: 0.04 %
+  on the G7; 2 us broke a run on a Pixel 8 Pro), 20 elsewhere.
+
 ### Unknowns (Phase 2 exit list)
 1. Does dbg port 0x8fc = 0 give a live bus on *our* unit? devourer reports dbg_port 0 as dead and uses
    0x880 (`docs/la-capture.md`). Conflicting; test both. **Resolved (8822B):** both are live.

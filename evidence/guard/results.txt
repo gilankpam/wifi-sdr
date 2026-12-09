@@ -1,0 +1,16 @@
+# guard_us at 40 MS/s (8812BU, USB 3 bus 8 / xHCI 67:00.4, 2026-12-09)
+wsdr_probe stream --rate 1 --dma 4 --nocca --igi 0x30 --seconds 60 --guard-us G; two rounds alternating.
+stale: a bank whose CPU-written descriptor or sentinel survived (the ADC did not rewrite it: old samples).
+guard 20 round 1: "ok":1 "banks":292969 "stale":0 "ship_max_us":180.0 "end_max_us":180.8 "budget_us":184.8 
+guard 8  round 1: "ok":1 "banks":292969 "stale":0 "ship_max_us":180.0 "end_max_us":180.8 "budget_us":196.8 
+guard 4  round 1: "ok":1 "banks":292969 "stale":0 "ship_max_us":180.0 "end_max_us":180.6 "budget_us":200.8 
+guard 20 round 2: "ok":1 "banks":292969 "stale":0 "ship_max_us":180.0 "end_max_us":180.8 "budget_us":184.8 
+guard 8  round 2: "ok":1 "banks":292969 "stale":0 "ship_max_us":180.0 "end_max_us":180.6 "budget_us":196.8 
+guard 4  round 2: "ok":1 "banks":292969 "stale":0 "ship_max_us":180.0 "end_max_us":180.8 "budget_us":200.8 
+
+Margin (budget - slowest end): 4.0 us at 20, 16 at 8, 20.2 at 4. fpvDROID PR 58 (an LG G7, which ships ~19 us
+slower): stale samples 1.90 % at 20, 0.043 % at 4; 2 us broke a run on a Pixel 8 Pro.
+
+Receiver with guard 4 (this branch), wsdr_rxtest --rate 1:
+clean 60 s:  "banks":292803 "restarts":0,"drops":0 
+stall 30 ms: "restarts":0,"drops":1882,"gap_banks":1882 "stalls":19 (guard 20: 1875 drops, evidence/late-skip)

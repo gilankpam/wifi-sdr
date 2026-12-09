@@ -47,6 +47,13 @@ int Receiver::channel_for(double freq, int width) {
   return std::clamp(static_cast<int>(std::lround((mhz - 5000) / 5)), lo, hi);
 }
 
+// StreamCfg::guard_us of a continuous 8812BU run: 4 us at 40 MS/s, else 20. At 40 MS/s a 64 KiB bank ships in
+// ~180 us of the 204.8 before the ADC is back at it, so 20 us left this host 4 us to spare and a host that
+// ships ~19 us slower (fpvDROID's LG G7) a stale start in 46 % of the banks (1.9 % of the samples); 4 us left
+// 0.04 % there, and here 0 stale banks in 293k at 20, 8 and 4 us alike (evidence/guard/). 2 us broke a run on
+// a Pixel 8 Pro (fpvDROID PR 58). The 8812CU and gapped runs keep 20 (a gapped bank ships with the LA stopped).
+static int continuous_guard_us(int rate_sel, bool cu) { return !cu && rate_sel == 1 ? 4 : StreamCfg{}.guard_us; }
+
 // A run's stream settings (the worker adds its own).
 static StreamCfg stream_cfg(const RxSettings &cur, int width, const RxCaps &caps) {
   StreamCfg c;
@@ -60,6 +67,8 @@ static StreamCfg stream_cfg(const RxSettings &cur, int width, const RxCaps &caps
   if (!caps.cu)
     c.la.dma_type = kDmaBothPaths8822b;
   c.gapped = cur.rate_sel < caps.min_rate_sel;
+  if (!c.gapped)
+    c.guard_us = continuous_guard_us(cur.rate_sel, caps.cu);
   return c;
 }
 
@@ -69,7 +78,9 @@ static StreamStats run_stream(Session &s, bool cu, const StreamCfg &c, const std
 }
 
 // The bank period at this rate less the guard: when a continuous bank must have shipped (BankInfo::end_us).
-static double budget_us(int rate_sel) { return Stream8822b::kBankSamples / Receiver::rate_of(rate_sel) * 1e6 - StreamCfg{}.guard_us; }
+static double budget_us(int rate_sel, bool cu) {
+  return Stream8822b::kBankSamples / Receiver::rate_of(rate_sel) * 1e6 - continuous_guard_us(rate_sel, cu);
+}
 // A continuous run's slowest bank, over a short gapped run's: +4.7 % measured on the Cardputer Zero (1827 us
 // over minutes vs 1745 us in 32 banks; the LA runs meanwhile, and a longer run meets a slower bank).
 static constexpr double kShipMargin = 1.08;
@@ -239,11 +250,11 @@ void Receiver::open(uint16_t pid, const RxSettings &initial, int bus, const std:
   _s = std::move(s);
   // USB 2: the fastest rate whose bank period holds the time a bank takes to ship on this link, as a short
   // gapped run measures it (FINDINGS "Measuring the link at open"; USB 3 is not measured: a 40 MS/s bank has
-  // ~3 us to spare), and no faster than a limit set
+  // ~20 us to spare with its 4 us guard, continuous_guard_us), and no faster than a limit set
   if (_caps.min_rate_sel == 4)
     _caps.ship_us = probe_ship_us(*_s, _caps, _set, _hw_width);
   while (_caps.min_rate_sel < 5 && (rate_of(_caps.min_rate_sel) > (_limit_fs > 0 ? _limit_fs : 80e6) ||
-                                    _caps.ship_us * kShipMargin > budget_us(_caps.min_rate_sel)))
+                                    _caps.ship_us * kShipMargin > budget_us(_caps.min_rate_sel, _caps.cu)))
     _caps.min_rate_sel++;
   _open = true;
   std::lock_guard<std::mutex> l(_m);
