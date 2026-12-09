@@ -173,6 +173,7 @@ void Receiver::open(uint16_t pid, const RxSettings &initial, int bus, const std:
     _set = initial;
     _st = {};
     _st.state = RxState::Opening;
+    _gain_retries = 0;
   }
   const bool cu = jaguar3_pid(pid); // 8812CU and 8812EU: the 8822C path throughout
   OpenOpts o;
@@ -319,6 +320,7 @@ RxStatus Receiver::status() const {
   std::lock_guard<std::mutex> l(_m);
   RxStatus s = _st;
   s.settling = _cfg != _st.cfg && _st.state != RxState::Closed;
+  s.gain_retries = _gain_retries.load(std::memory_order_relaxed);
   return s;
 }
 
@@ -490,6 +492,7 @@ void Receiver::worker() {
     if (step >= 0 && warm) // a sweep step's restart after a clean one (8822B; StreamCfg::drain_ms)
       c.drain_ms = 2;
     c.live_igi = live_gain(cur, step >= 0) ? &_live_igi : nullptr;
+    c.gain_retries = &_gain_retries;
     c.drop_late = true; // a bank the host collected too late is dropped, not a restart (BankMeta::gap)
     // The chip skips a bank it would start too late to ship whole before the ADC is back at it: period - guard
     // - the link's shipping time (USB 2: what open() measured, + kShipMargin for a continuous run; USB 3:

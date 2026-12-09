@@ -192,6 +192,7 @@ struct RxStatus {
   // listening time): dropped, the next slot taken; a count that keeps rising means a period too short
   uint64_t late_steps = 0;
   uint64_t drops = 0;    // banks dropped within runs instead of a restart (BankMeta::gap), as they happen
+  unsigned gain_retries = 0; // live-gain transfers the chip refused and the stream sent again (since open())
   RxGaveUp gave_up = RxGaveUp::None; // why the worker ended for good (with state Lost / Error), else None
   int step = -1;         // sweep step of the current run (-1: not sweeping)
   uint32_t pass = 0;     // its sweep pass
@@ -333,6 +334,7 @@ private:
   BankSink _sink;
   std::atomic<bool> _active{false}, _restart{false}, _open{false};
   std::atomic<int> _live_igi{0}; // IGI of _set.gain_db, for the running stream
+  std::atomic<unsigned> _gain_retries{0}; // StreamCfg::gain_retries (RxStatus::gain_retries)
   std::thread _worker;
 };
 

@@ -353,13 +353,13 @@ int main(int argc, char **argv) {
     }
   }
   std::printf("{\"ev\":\"rxtest\",\"banks\":%llu,\"msps\":%.2f,\"gens\":%llu,\"restarts\":%llu,\"drops\":%llu,\"gap_banks\":%llu,"
-              "\"gap_events\":%llu,\"seq_bad\":%llu,\"stalls\":%llu,\"sink_mean_us\":%.2f,"
+              "\"gap_events\":%llu,\"seq_bad\":%llu,\"stalls\":%llu,\"gain_retries\":%u,\"sink_mean_us\":%.2f,"
               "\"sink_max_us\":%.1f,\"stamp_err_max_us\":%.1f,\"stamp_age_max_us\":%.1f,\"t_utc_first\":%.6f,\"state\":\"%s\",\"gave_up\":\"%s\",\"error\":\"%s\",\"last_fault\":\"%s\"}\n",
               static_cast<unsigned long long>(banks.load()), banks * kBank / el / 1e6,
               static_cast<unsigned long long>(gens.load()), static_cast<unsigned long long>(st.restarts),
               static_cast<unsigned long long>(st.drops), static_cast<unsigned long long>(gap_banks),
               static_cast<unsigned long long>(gap_events), static_cast<unsigned long long>(seq_bad),
-              static_cast<unsigned long long>(stalls),
+              static_cast<unsigned long long>(stalls), st.gain_retries,
               banks ? sink_ns / 1e3 / banks : 0.0, sink_max_ns / 1e3, stamp_err_max * 1e6, stamp_age_max * 1e6, stamp_utc_first, rx_state_name(st.state), rx_gave_up_name(st.gave_up), st.error.c_str(), st.last_fault.c_str());
   rx.close();
   return st.state == RxState::Lost || st.state == RxState::Error ? 1 : 0;
