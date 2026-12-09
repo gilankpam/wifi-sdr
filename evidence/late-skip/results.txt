@@ -1,0 +1,48 @@
+# On-chip skip of a late bank (branch late-skip), 2026-12-09
+8812BU, wsdr_rxtest --sink-stall MS:EVERY_MS; USB 3 bus 8 (xHCI 67:00.4, 256 posted: ~10.5 ms at 40 MS/s, ~21 ms at 20); USB 2 bus 1 (2.5 MS/s, 64 posted: ~42 ms).
+skip_late_us = period - guard - ship (USB 3: 180 us measured; USB 2: the link probe's 1572 us), at least 5 us.
+Compare evidence/bank-drops/results.txt (the same stalls without the skip).
+
+## No stalls (no false skips)
+clean-r1    "banks":195142,"msps":39.96 "restarts":0,"drops":0 
+clean-r2    "banks":97570,"msps":19.98 "restarts":0,"drops":0 
+u2-clean    "banks":6082,"msps":2.49 "restarts":0,"drops":0 
+
+## Stalls (USB 3: 19 per run, USB 2: 9)
+c-r1-s12  "restarts":0,"drops":177,"gap_banks":177,"gap_events":19,"seq_bad":0,"stalls":19 "last_fault":" 
+c-r1-s20  "restarts":0,"drops":941,"gap_banks":941,"gap_events":19,"seq_bad":0,"stalls":19 "last_fault":" 
+c-r1-s30  "restarts":0,"drops":1875,"gap_banks":1875,"gap_events":19,"seq_bad":0,"stalls":19 "last_fault":" 
+c-r1-s50  "restarts":0,"drops":3732,"gap_banks":3732,"gap_events":19,"seq_bad":0,"stalls":19 "last_fault":" 
+c-r2-s23  "restarts":0,"drops":96,"gap_banks":96,"gap_events":19,"seq_bad":0,"stalls":19 "last_fault":" 
+c-r2-s35  "restarts":0,"drops":670,"gap_banks":670,"gap_events":19,"seq_bad":0,"stalls":19 "last_fault":" 
+c-r2-s50  "restarts":0,"drops":1364,"gap_banks":1364,"gap_events":19,"seq_bad":0,"stalls":19 "last_fault":" 
+c-r2-s80  "restarts":0,"drops":2614,"gap_banks":2614,"gap_events":18,"seq_bad":0,"stalls":18 "last_fault":" 
+u2-48     "restarts":0,"drops":9,"gap_banks":9,"gap_events":9,"seq_bad":0,"stalls":9 "last_fault":" 
+u2-70     "restarts":0,"drops":72,"gap_banks":72,"gap_events":9,"seq_bad":0,"stalls":9 "last_fault":" 
+u2-100    "restarts":0,"drops":153,"gap_banks":153,"gap_events":9,"seq_bad":0,"stalls":9 "last_fault":" 
+u2-150    "restarts":0,"drops":288,"gap_banks":288,"gap_events":9,"seq_bad":0,"stalls":9 "last_fault":" 
+u2-200    "restarts":9,"drops":342,"gap_banks":0,"gap_events":0,"seq_bad":0,"stalls":9 "last_fault":"stream fault (restarting): trailer seq 611 != 563: too many banks drop 
+
+## Drops per stall: without the skip (bank-drops) / with it / the overrun in banks ((stall - posted time) / bank)
+40 MS/s: 12 ms 36.7 / 9.3 / 7.3;  20 ms 212 / 49.5 / 46;  30 ms 426 / 98.7 / 95;  50 ms (restarts) / 196 / 193
+20 MS/s: 23 ms 7.9 / 5.1 / 4.9;   35 ms 57.5 / 35.3 / 34;  50 ms 118 / 71.8 / 71;  80 ms - / 145 / 144
+2.5 MS/s: 48 ms 2.0 / 1.0 / 1.8;  70 ms 14.6 / 8.0 / 8.5;  100 ms 31.7 / 17 / 17.7;  150 ms (restarts) / 32 / 33
+200 ms at 2.5 MS/s ends the run: ~48 banks would be more than a quarter of the 0.5 s window (152 banks).
+
+## A bug found on the way
+The host first read the skip count at trailer +32 (one reserved word short of fpvDROID's layout): every jump
+looked like lost banks (seq 4748 -> 4845, skipped 0), and before the resync below every stall restarted
+("trailer seq 4188 != 4180"). Fixed: skipped at +36.
+
+## wsdr-studio (its main on this branch, headless 30 s at 40 MS/s, the process frozen 10 times)
+freeze 15 ms: 0 restarts (bank-drops 0, studio's pin 10)
+freeze 30 ms: 0 restarts (bank-drops 2, pin 10)
+freeze 50 ms: 0 restarts
+## Soapy (python SoapySDR, 20 MS/s, the process frozen 30 ms 10 times)
+10 overflows reported, 0 restarts, 0 other errors
+
+## Second review's fixes (re-checked: clean 30 s at 40 MS/s 0 drops; stalls as above, 0 restarts)
+A trailer lost (the chip's RX FIFO overflowed) while the data parts came: injected with trlloss.c (LD_PRELOAD:
+every 500th 192-byte bulk-IN transfer completes empty), 40 MS/s, 15 s:
+  before: 60 trailers lost, 60 restarts ("framing: bank 483 part 4 len 16376")
+  after:  146 trailers lost, 0 restarts, 292 banks dropped in 146 gaps (the bank in hand and the trailer's)

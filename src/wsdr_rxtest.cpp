@@ -12,11 +12,15 @@
 //   one's first (dead: tune, restart and the wait for the slot), and the share of the slots listened to. --t0 S: the grid's start
 //   (UTC s; default the second after next): two processes given the same one step together.
 //   --wide20: the 20 MHz channel below 20 MS/s instead of the narrowband widths (RxSettings::narrow).
-//   --dump FILE: path A of the first stream run as int16 I/Q pairs (up to --seconds, at most 60 s), for a PSD.
+//   --dump FILE: path A of the first stream run as int16 I/Q pairs (up to --seconds, at most 60 s, and up to the
+//   run's first gap: BankMeta::gap), for a PSD.
 //   --gapped allows rates the link cannot stream (RxSettings::allow_gapped), e.g. --rate 0 (80 MS/s).
+//   --sink-stall MS:EVERY_MS: the sink sleeps MS every EVERY_MS (it runs on the libusb event thread, so the
+//   host stops collecting: banks go out late, as on a host that pauses now and then). The summary counts the
+//   banks dropped (RxStatus::drops) and the gaps the sink saw (BankMeta::gap; seq and t_utc must step over them).
 // Opens the adapter, streams, optionally retunes half-way, and prints status JSON once a second plus a
 // summary: banks, restarts, settings generations seen, the capture time stamps (BankMeta::t_utc: largest
-// error of consecutive continuous banks against one bank's length, and the largest age of a bank's last
+// error of consecutive continuous banks against one bank's length (1 + BankMeta::gap of them), and the largest age of a bank's last
 // sample at the sink: the host's delay), sink time per bank (must stay tiny: it runs on
 // the libusb event thread). --sweep retunes over [first, last] every dwell (the wsdr-studio Spectral Map
 // shape) and prints every stream restart with its error.
@@ -47,6 +51,7 @@ int main(int argc, char **argv) {
   double grid_t0 = 0, gap_ms = 0;
   double hop_db = -1;
   int hop_ms = 0;
+  double stall_ms = 0, stall_every_ms = 0;
   int bus = -1;
   std::string port;
   std::string dump;
@@ -70,6 +75,13 @@ int main(int argc, char **argv) {
     else if (k == "--gain-hop") {
       if (std::sscanf(v, "%lf:%d", &hop_db, &hop_ms) != 2 || hop_db < 0 || hop_ms <= 0) {
         std::fprintf(stderr, "--gain-hop DB:MS\n");
+        return 2;
+      }
+      i++;
+    }
+    else if (k == "--sink-stall") {
+      if (std::sscanf(v, "%lf:%lf", &stall_ms, &stall_every_ms) != 2 || stall_ms <= 0 || stall_every_ms <= stall_ms) {
+        std::fprintf(stderr, "--sink-stall MS:EVERY_MS (EVERY_MS > MS > 0)\n");
         return 2;
       }
       i++;
@@ -135,6 +147,11 @@ int main(int argc, char **argv) {
   // capture stamps (sink thread only until stop())
   double stamp_prev = 0, stamp_err_max = 0, stamp_age_max = 0, stamp_utc_first = 0;
   uint32_t stamp_gen = 0;
+  // BankMeta::gap: banks missing, the banks that had some before them, and banks whose seq did not follow the
+  // run's previous one by 1 + gap (must stay 0)
+  uint64_t gap_banks = 0, gap_events = 0, seq_bad = 0, seq_prev = 0;
+  auto stall_next = clk::now() + std::chrono::duration_cast<clk::duration>(std::chrono::duration<double>(stall_every_ms / 1e3));
+  uint64_t stalls = 0;
   // --grid-ms: per step, the first sample's lateness after its slot's start and the time from its first
   // sample to its last (sink thread only until stop()). A step is a (pass, step): a fault restart inside
   // a slot does not start another.
@@ -176,7 +193,13 @@ int main(int argc, char **argv) {
     }
     const double bank_s = kBank / m.fs;
     if (!m.gapped && m.gen == stamp_gen && stamp_prev > 0)
-      stamp_err_max = std::max(stamp_err_max, std::abs(m.t_utc - stamp_prev - bank_s));
+      stamp_err_max = std::max(stamp_err_max, std::abs(m.t_utc - stamp_prev - (1.0 + m.gap) * bank_s));
+    if (m.gen == stamp_gen && stamp_prev > 0 && m.seq != seq_prev + 1 + m.gap)
+      seq_bad++;
+    seq_prev = m.seq;
+    gap_banks += m.gap;
+    gap_events += m.gap > 0;
+
     stamp_age_max = std::max(stamp_age_max, utc_now() - (m.t_utc + bank_s));
     if (!stamp_utc_first)
       stamp_utc_first = m.t_utc;
@@ -194,6 +217,8 @@ int main(int argc, char **argv) {
       step_last = m.t_utc + bank_s;
     }
     stamp_gen = m.gen;
+    if (dump_gen == m.gen && m.gap) // the run lost banks: the dump (one contiguous stretch) ends before them
+      dump_gen = UINT32_MAX;
     if (!dump.empty() && (dump_gen == 0 || dump_gen == m.gen) && iq.size() + n / 4 <= iq.capacity()) {
       if (dump_gen == 0)
         dump_meta = m;
@@ -212,6 +237,11 @@ int main(int argc, char **argv) {
     sink_ns += ns;
     if (ns > sink_max_ns)
       sink_max_ns = ns;
+    if (stall_ms > 0 && t >= stall_next) { // --sink-stall: after the sink's own time is taken
+      std::this_thread::sleep_for(std::chrono::duration<double>(stall_ms / 1e3));
+      stall_next = clk::now() + std::chrono::duration_cast<clk::duration>(std::chrono::duration<double>(stall_every_ms / 1e3));
+      stalls++;
+    }
   });
   const auto t0 = clk::now();
   bool retuned = false;
@@ -274,9 +304,10 @@ int main(int argc, char **argv) {
       retuned = true;
     }
     const RxStatus st = rx.status();
-    std::printf("{\"ev\":\"status\",\"state\":\"%s\",\"banks\":%llu,\"restarts\":%llu,\"channel\":%d,\"width\":%d,"
+    std::printf("{\"ev\":\"status\",\"state\":\"%s\",\"banks\":%llu,\"restarts\":%llu,\"drops\":%llu,\"channel\":%d,\"width\":%d,"
                 "\"centre\":%.0f,\"fs\":%.0f,\"gapped\":%d,\"ship_max_us\":%.1f,\"error\":\"%s\"}\n", rx_state_name(st.state),
-                static_cast<unsigned long long>(st.banks), static_cast<unsigned long long>(st.restarts), st.channel,
+                static_cast<unsigned long long>(st.banks), static_cast<unsigned long long>(st.restarts),
+                static_cast<unsigned long long>(st.drops), st.channel,
                 st.width, st.centre_hz, st.fs, st.gapped ? 1 : 0, st.ship_max_us, st.error.c_str());
     std::fflush(stdout);
     if (st.state == RxState::Lost || st.state == RxState::Error)
@@ -321,11 +352,15 @@ int main(int argc, char **argv) {
                   g, a.size(), pc(a, 0), pc(a, .5), pc(a, .99), pc(a, 1), pc(b, 0), pc(b, .5), pc(b, .99), pc(b, 1));
     }
   }
-  std::printf("{\"ev\":\"rxtest\",\"banks\":%llu,\"msps\":%.2f,\"gens\":%llu,\"restarts\":%llu,\"sink_mean_us\":%.2f,"
-              "\"sink_max_us\":%.1f,\"stamp_err_max_us\":%.1f,\"stamp_age_max_us\":%.1f,\"t_utc_first\":%.6f,\"state\":\"%s\",\"error\":\"%s\",\"last_fault\":\"%s\"}\n",
+  std::printf("{\"ev\":\"rxtest\",\"banks\":%llu,\"msps\":%.2f,\"gens\":%llu,\"restarts\":%llu,\"drops\":%llu,\"gap_banks\":%llu,"
+              "\"gap_events\":%llu,\"seq_bad\":%llu,\"stalls\":%llu,\"sink_mean_us\":%.2f,"
+              "\"sink_max_us\":%.1f,\"stamp_err_max_us\":%.1f,\"stamp_age_max_us\":%.1f,\"t_utc_first\":%.6f,\"state\":\"%s\",\"gave_up\":\"%s\",\"error\":\"%s\",\"last_fault\":\"%s\"}\n",
               static_cast<unsigned long long>(banks.load()), banks * kBank / el / 1e6,
               static_cast<unsigned long long>(gens.load()), static_cast<unsigned long long>(st.restarts),
-              banks ? sink_ns / 1e3 / banks : 0.0, sink_max_ns / 1e3, stamp_err_max * 1e6, stamp_age_max * 1e6, stamp_utc_first, rx_state_name(st.state), st.error.c_str(), st.last_fault.c_str());
+              static_cast<unsigned long long>(st.drops), static_cast<unsigned long long>(gap_banks),
+              static_cast<unsigned long long>(gap_events), static_cast<unsigned long long>(seq_bad),
+              static_cast<unsigned long long>(stalls),
+              banks ? sink_ns / 1e3 / banks : 0.0, sink_max_ns / 1e3, stamp_err_max * 1e6, stamp_age_max * 1e6, stamp_utc_first, rx_state_name(st.state), rx_gave_up_name(st.gave_up), st.error.c_str(), st.last_fault.c_str());
   rx.close();
   return st.state == RxState::Lost || st.state == RxState::Error ? 1 : 0;
 }

@@ -95,7 +95,9 @@ TX is out of scope. The chips have no arbitrary-IQ transmit path (see `notes/tx-
   losslessly instead (`PREFIX.pk48`, every path, 2.8x smaller on the 8812BU), `--format sigmf` one path
   as SigMF. Both tools write through the library's recorder ("Recording format").
 - **`wsdrcore` library / `wsdr::Receiver`** ([src/receiver.h](src/receiver.h)): the app-facing API. It
-  opens, tunes, streams, restarts on faults and hands each bank to a sink. `wsdr::Recorder`
+  opens, tunes, streams, restarts on faults and hands each bank to a sink. A bank the host collected too
+  late (a pause) is dropped instead of a restart: `BankMeta::gap` counts the banks missing before a bank, and
+  `RxStatus::drops` all of them; `RxStatus::gave_up` says why a receiver stopped for good. `wsdr::Recorder`
   ([src/recording.h](src/recording.h)) records those banks in any of the formats below from a sink.
   [wsdr-studio](https://github.com/snokvist/wsdr-studio), the desktop app, consumes it as a CMake
   subproject.
@@ -233,7 +235,9 @@ wsdr::Receiver rx(std::make_shared<Logger>());
 rx.open(wsdr::kPid8812bu, {.freq = 5190e6, .rate_sel = 1});   // blocking, ~5 s bring-up
 rx.start([](const uint8_t *bank, size_t n, const wsdr::BankMeta &m) {
   // Runs on the libusb event thread: copy and return. Unpack (la_i/la_q), DC-remove and
-  // shift by m.shift_hz on your own thread; reset DSP state when m.gen changes.
+  // shift by m.shift_hz on your own thread; reset DSP state when m.gen changes. m.gap > 0: that
+  // many banks are missing just before this one (the host fell behind); m.seq and m.t_utc skip them.
+  // A wsdr::Recorder fed from here: rec.push(bank, n, m.gap) ends the file before a gap.
 });
 rx.set(new_settings);   // applied between stream runs; a same-step retune does not restart
 ```

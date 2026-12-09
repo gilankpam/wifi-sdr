@@ -1,0 +1,55 @@
+# Bank drops instead of restarts (branch bank-drops), 2026-12-09
+8812BU, wsdr_rxtest --sink-stall MS:EVERY_MS (the sink sleeps on the libusb event thread: the host stops collecting).
+USB 2: bus 1 (xHCI 65:00.3), 2.5 MS/s continuous (the link's limit), 64 transfers posted (~42 ms). USB 3: bus 8 (67:00.4), 256 posted (~21 ms at 20 MS/s, ~10.5 ms at 40).
+Runs: 20 s (USB 3: a stall every 1 s, 19 stalls; USB 2: every 2 s, 9 stalls).
+nodrop = the same build with Receiver drop_late off (main's behaviour); burst4 = an earlier rule (more than 4 drops in 64 banks end the run), pieces not skipped; final = this branch.
+
+u3-r2-base      "banks":73155,"msps":19.97 "restarts":0,"drops":0,"gap_banks":0,"gap_events":0,"seq_bad":0 "stamp_err_max_us":28.1 
+u3-r1-base      "banks":146310,"msps":39.95 "restarts":0,"drops":0,"gap_banks":0,"gap_events":0,"seq_bad":0 "stamp_err_max_us":26.7 
+v-r1-clean60    "banks":292794,"msps":39.97 "restarts":0,"drops":0,"gap_banks":0,"gap_events":0,"seq_bad":0 "stamp_err_max_us":27.4 
+
+## final
+v-r2-s23    "restarts":0,"drops":150,"gap_banks":150,"gap_events":19,"seq_bad":0,"stalls":19 "stamp_err_max_us":27.9 "last_fault":" 
+v-r2-s27    "restarts":0,"drops":470,"gap_banks":470,"gap_events":19,"seq_bad":0,"stalls":19 "stamp_err_max_us":25.5 "last_fault":" 
+v-r2-s35    "restarts":0,"drops":1092,"gap_banks":1092,"gap_events":19,"seq_bad":0,"stalls":19 "stamp_err_max_us":25.3 "last_fault":" 
+v-r2-s50    "restarts":0,"drops":2243,"gap_banks":2243,"gap_events":19,"seq_bad":0,"stalls":19 "stamp_err_max_us":26.7 "last_fault":" 
+v-r1-s12    "restarts":0,"drops":698,"gap_banks":698,"gap_events":19,"seq_bad":0,"stalls":19 "stamp_err_max_us":26.2 "last_fault":" 
+v-r1-s15    "restarts":0,"drops":1966,"gap_banks":1966,"gap_events":19,"seq_bad":0,"stalls":19 "stamp_err_max_us":27.4 "last_fault":" 
+v-r1-s20    "restarts":0,"drops":4028,"gap_banks":4028,"gap_events":19,"seq_bad":0,"stalls":19 "stamp_err_max_us":26.2 "last_fault":" 
+v-r1-s30    "restarts":0,"drops":8099,"gap_banks":8099,"gap_events":19,"seq_bad":0,"stalls":19 "stamp_err_max_us":27.2 "last_fault":" 
+v2-48       "restarts":0,"drops":18,"gap_banks":18,"gap_events":9,"seq_bad":0,"stalls":9 "stamp_err_max_us":15.0 "last_fault":" 
+v2-55       "restarts":0,"drops":54,"gap_banks":54,"gap_events":9,"seq_bad":0,"stalls":9 "stamp_err_max_us":313.5 "last_fault":" 
+v2-70       "restarts":0,"drops":131,"gap_banks":131,"gap_events":9,"seq_bad":0,"stalls":9 "stamp_err_max_us":401.7 "last_fault":" 
+v2-100      "restarts":0,"drops":285,"gap_banks":285,"gap_events":9,"seq_bad":0,"stalls":9 "stamp_err_max_us":33.8 "last_fault":" 
+v2-150      "restarts":9,"drops":342,"gap_banks":0,"gap_events":0,"seq_bad":0,"stalls":9 "stamp_err_max_us":181.9 "last_fault":"stream fault (restarting): deadline: bank 584 ended 41624.000000 us af 
+
+## nodrop (main's behaviour)
+u3n-r2-s23  "restarts":19,"drops":0 "stalls":19 "last_fault":"stream fault (restarting): framing: bank 2123 part 3 len 168 desc 90.0 
+u3n-r1-s12  "restarts":19,"drops":0 "stalls":19 "last_fault":"stream fault (restarting): deadline: bank 4214 ended 1804.000000 us af 
+n55         "restarts":9,"drops":0 "stalls":9 "last_fault":"stream fault (restarting): deadline: bank 565 ended 12427.200000 us af 
+n100        "restarts":9,"drops":0 "stalls":9 "last_fault":"stream fault (restarting): deadline: bank 565 ended 57468.200000 us af 
+
+## burst4, no piece skipping (superseded rules)
+st48        "restarts":1,"drops":16,"gap_banks":16 "stalls":9 "last_fault":"stream fault (restarting): framing: bank 1227 part 1 len 4125 desc 00.00.00.00.00.00.00.00 
+st55        "restarts":9,"drops":31,"gap_banks":0 "stalls":9 "last_fault":"stream fault (restarting): deadline: bank 559 ended 5568.000000 us after due 
+st70        "restarts":9,"drops":30,"gap_banks":0 "stalls":9 "last_fault":"stream fault (restarting): deadline: bank 557 ended 20757.600000 us after due 
+u3-r2-s23   "restarts":1,"drops":145,"gap_banks":143 "stalls":19 "last_fault":"stream fault (restarting): framing: bank 34875 part 0 len 132 desc e6.6f.ff.fd.af.ff.00.00 
+u3-r2-s27   "restarts":4,"drops":431,"gap_banks":363 "stalls":19 "last_fault":"stream fault (restarting): framing: bank 2136 part 1 len 134 desc ef.af.ff.05.c0.00.00.00. 
+u3-r2-s35   "restarts":7,"drops":893,"gap_banks":689 "stalls":19 "last_fault":"stream fault (restarting): framing: bank 9717 part 1 len 133 desc fd.cf.00.0b.50.00.00.00. 
+u3-r1-s12   "restarts":9,"drops":468,"gap_banks":355 "stalls":19 "last_fault":"stream fault (restarting): framing: bank 4214 part 0 len 133 desc ee.bf.ff.04.60.fe.00.00. 
+u3-r1-s15   "restarts":16,"drops":960,"gap_banks":307 "stalls":19 "last_fault":"stream fault (restarting): framing: bank 4185 part 0 len 116 desc df.df.00.07.80.00.00.00. 
+u3-r1-s20   "restarts":19,"drops":788,"gap_banks":0 "stalls":19 "last_fault":"stream fault (restarting): framing: bank 4193 part 0 len 122 desc f0.0f.01.f1.5f.01.00.00. 
+(w48..w300: the time window but no piece skipping: the restarts left were all framing pieces, len 24..16384)
+
+## wsdr-studio on this branch (studio origin/main 3e209d4, external/wifi-sdr = this branch; 8812BU USB 3, 40 MS/s)
+- builds with no new warnings; build/test_core: all tests passed.
+- tests/e2e.mjs --record against wsdr-studiod (server mode, adapter open in view A): e2e passed (SigMF and pk48
+  recordings complete, sizes right).
+- Host pauses: the whole wsdr-studiod process frozen (SIGSTOP / SIGCONT) 10 times, 1.5 s apart, headless 30 s:
+    freeze 15 ms: this branch 0 restarts, 144915 banks; studio's pin (wifi-sdr 63bafc6) 10 restarts, 138754 banks
+    freeze 30 ms: this branch 2 restarts (the time window: more than a quarter of 0.5 s dropped; at 40 MS/s the
+                  backlog drains with ~20 % link headroom, so a pause costs ~5x its overrun); pin 10 restarts
+- A recording across a 15 ms freeze: the stream kept going (0 restarts) and studio ended the file before the gap
+  with its own check (BankMeta::seq not consecutive): "samples were lost (the computer could not keep up); the
+  file ends before the gap". The file (pk48, 1.51 s) unpacks with every bank checked: 7381 banks = its 60465152
+  samples.

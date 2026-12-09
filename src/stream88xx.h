@@ -7,6 +7,8 @@
 // Integrity checks per bank:
 //   framing   every packet is the expected C2H descriptor + length, in order; trailer seq matches
 //   timing    the CPU's own stamps: shipping must end before the ADC re-enters the bank
+//   (a bank that fails framing or timing in a way that leaves the stream in step may be dropped instead of
+//   ending the run: StreamCfg::drop_late)
 //   staleness live data: the descriptors and the last-sample sentinel the CPU wrote last revolution
 //             must have been overwritten by the ADC (if not, that part of the bank is old data);
 //             synthetic data: exact pattern match outside those windows
@@ -49,6 +51,25 @@ struct StreamCfg {
   // fast-retune-probe, PR #37: 1000 steps at 40 MS/s with FastRetune and no gap, 0 faults, no stray or
   // stale banks). Stream8822c keeps 30.
   unsigned drain_ms = 30;
+  // Drop a bank the host collected too late, instead of ending the run (which costs a restart, ~100 ms
+  // without samples). Such a bank went out after the ADC was back in it ("deadline"), or the ADC overwrote a
+  // part's descriptor before it went out, or the chip sent its trailer a part early ("framing"): its samples
+  // are partly newer than the rest, and the stream is still in step after it (the trailer's seq checks).
+  // Within the first kStartGraceBanks banks of a run always (behind a USB hub the first bank goes out late),
+  // later unless more than a kDropShare-th of the last kDropWindowS's banks would then be dropped (a pause of up
+  // to ~125 ms passes at any rate; a host that keeps falling behind still ends the run, as before). The banks after a drop keep their numbers (BankInfo::seq steps over it). Off: any such
+  // bank ends the run (probes, and recordings, which must have no gap).
+  bool drop_late = false; // (8822B; Stream8822c ignores it)
+  // Called on the stream thread for each bank dropped, as it happens (StreamStats only comes back when the
+  // run ends, and a run that drops a bank now and then may not end). seq: the bank's number; why: its fault.
+  std::function<void(uint32_t seq, const std::string &why)> on_drop;
+  // The on-chip program skips a bank that would start more than this many us after it is due: it could not
+  // go out whole before the ADC is back at its start, and shipping it would leave the next ones late too (a
+  // pause then costs ~5x its overrun at 40 MS/s: the link has ~20 % headroom). The next bank goes on time;
+  // the skipped ones are dropped banks (on_drop, StreamStats::skipped) and count towards drop_late's limit.
+  // About period - guard - the link's shipping time (set by the Receiver). 0: never; never in gapped mode, and
+  // only with drop_late.
+  double skip_late_us = 0;
   // Experiments only (fast-retune-probe, src/wsdr_hop.cpp); both off by default.
   Marks *marks = nullptr;         // 8822B: timestamps of the start and stop phases
   std::vector<uint32_t> tab_words; // 8822B: written after the live-gain table; while the stream runs register
@@ -73,15 +94,30 @@ struct BankInfo {
 
 struct StreamStats {
   uint64_t banks = 0;
-  unsigned strays = 0;     // non-C2H packets skipped (MAC RX frames)
+  unsigned strays = 0;     // packets skipped: non-C2H (MAC RX frames), and with drop_late pieces of cut packets
   unsigned stale = 0;
   unsigned pattern_bad = 0;
   unsigned start_retries = 0; // starts repeated because the first packet never came (issue #2)
   unsigned depth = 0;      // bulk-IN transfers posted: below StreamCfg::depth when usbfs memory ran short
+  unsigned drops = 0;      // banks dropped instead of ending the run (StreamCfg::drop_late), skipped ones included
+  unsigned skipped = 0;    // banks the on-chip program skipped (StreamCfg::skip_late_us)
   double late_max_us = 0, ship_max_us = 0, end_max_us = 0;
   double wall_s = 0;
   std::string error;       // empty unless the stream stopped on a fault
 };
+
+// What the on-chip program writes behind the trailer's prefix (stream8822b.S, "Trailer payload"). Times are
+// 5 x REG 0x568, fifths of a us. The layout is fpvDROID's (Play RX's fork): the reserved words are its RX DMA
+// pulse count and the times each data packet was taken; this program leaves them 0.
+struct TrailerStamps {
+  uint32_t seq;         // the bank's number in the run
+  uint32_t target5;     // when it was due
+  uint32_t start5;      // when its first data packet started
+  uint32_t end5;        // when its last one had gone
+  uint32_t reserved[5]; // (fpvDROID: pulses, taken5[4])
+  uint32_t skipped;     // +36: banks skipped so far this run (StreamCfg::skip_late_us)
+};
+static_assert(sizeof(TrailerStamps) == 40, "the trailer carries ten words");
 
 class Stream8822b {
 public:
@@ -89,7 +125,13 @@ public:
   static constexpr size_t kBankSamples = kBankBytes / 8;
   static constexpr size_t kPrefix = 128;
   static constexpr size_t kChunk = 16352;
-  static constexpr size_t kTrailerPayload = kPrefix + 16;
+  static constexpr size_t kTrailerPayload = kPrefix + sizeof(TrailerStamps);
+  // StreamCfg::drop_late: the first banks of a run are always dropped when late; after them, a drop that would
+  // make more than a kDropShare-th of the banks of the last kDropWindowS (64 banks at least) dropped ends the run.
+  // In time, not banks: a bank is 205 us at 40 MS/s and 3.3 ms at 2.5 MS/s.
+  static constexpr uint32_t kStartGraceBanks = 4, kDropShare = 4;
+  static constexpr double kDropWindowS = 0.5;
+  static constexpr unsigned kMaxStrays = 256; // drop_late: skipped transfers (MAC RX frames, pieces) in one bank: more end the run
 
   Stream8822b(Session &s, const StreamCfg &c) : _s(s), _c(c) {}
   double fs() const { return 80e6 / (1u << (_c.la.rate_sel + _c.clk_shift)); }

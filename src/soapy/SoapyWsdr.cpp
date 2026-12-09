@@ -74,7 +74,8 @@ constexpr double kAnalogBw = 18.4e6; // measured -3 dB width of the LA tap (+-9.
 
 // The Receiver's banks, raw, from its stream thread to readStream: the sink only copies (receiver.h).
 // Single producer / single consumer over fixed 64 KiB slots; a slot is filled or read outside the lock.
-// A full ring drops the incoming bank and reports an overflow once to the reader.
+// A full ring drops the incoming bank and reports an overflow once to the reader. (A bank after banks the
+// stream dropped, BankMeta::gap, is reported by readStream when the reader reaches it.)
 class BankRing {
 public:
   static constexpr size_t kBytes = Stream8822b::kBankBytes;
@@ -287,6 +288,7 @@ public:
     // 0.25 s at the fastest rate (USB 3: 1221 banks, 80 MB; USB 2: 153 banks)
     _ring.reset(static_cast<size_t>(std::ceil(Receiver::rate_of(_caps.min_rate_sel) / 4 / BankDsp::kN)));
     _dsp = std::make_unique<BankDsp>(chans);
+    _ovf_next = _gap_told = false;
     try {
       _rx.start([this](const uint8_t *b, size_t n, const BankMeta &m) { _ring.push(b, n, m); });
     } catch (const std::exception &e) { // e.g. the adapter is gone after a failed in-place re-open
@@ -327,6 +329,12 @@ public:
           return out ? static_cast<int>(out) : SOAPY_SDR_STREAM_ERROR;
         if (r == 0)
           break;
+        if (m->gap && !_gap_told) { // the stream dropped banks just before this one: an overflow, here
+          _gap_told = true;
+          _ovf_next = true; // (the bank stays at the front: read after the overflow is reported)
+          break;
+        }
+        _gap_told = false;
         d(bank, *m, _dc_remove.load(std::memory_order_relaxed));
         _ring.release();
       }
@@ -519,6 +527,7 @@ private:
   BankRing _ring;
   std::unique_ptr<BankDsp> _dsp; // readStream's (made by activateStream)
   bool _ovf_next = false;        // readStream: an overflow to report on the next call
+  bool _gap_told = false;        // readStream: the overflow for the bank at the front (BankMeta::gap) was reported
 };
 
 // Enumerate without opening: only USB descriptors, bus and port numbers.

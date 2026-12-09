@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -91,6 +92,11 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
   InOrderReader rd(_s.handle(), _s.context(), _c.depth);
   const uint32_t period5 = 512u << (_c.la.rate_sel + _c.clk_shift);
   const int32_t guard5 = _c.guard_us * 5;
+  // StreamCfg::skip_late_us in fifths (never in gapped mode, where every round starts afresh)
+  // (only with drop_late: a skipped bank is a dropped one to the stream)
+  const uint32_t skip5 = _c.drop_late && _c.skip_late_us > 0 && !_c.gapped && !_c.synthetic
+                             ? static_cast<uint32_t>(std::max(1.0, _c.skip_late_us * 5))
+                             : 0;
 
   uint8_t data_desc[24], trl_desc[24];
   desc(data_desc, kChunk);
@@ -209,8 +215,9 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
     std::memcpy(trl, trl_desc, 24);
     r.sram_write(kTrailerOcp, trl, sizeof trl);
 
-    uint32_t state[10] = {0, 0, 0, 0, 0, _c.synthetic ? 0u : 1u, period5, static_cast<uint32_t>(guard5), 0,
-                          _c.gapped ? 1u : 0u};
+    // +0x34 skip5, +0x38 the banks skipped
+    uint32_t state[15] = {0, 0, 0, 0, 0, _c.synthetic ? 0u : 1u, period5, static_cast<uint32_t>(guard5), 0,
+                          _c.gapped ? 1u : 0u, 0, 0, 0, skip5, 0};
     std::memcpy(&state[8], data_desc, 4);
     cpu.dmem_write(kStateOff, state, sizeof state);
     uint32_t rec[2][16] = {};
@@ -272,15 +279,48 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
     start();
 
     const double budget5 = static_cast<double>(period5) - guard5;
+    // StreamCfg::drop_late: whether bank seq may be dropped. After the first banks, not when more than a
+    // kDropShare-th of the banks of the last kDropWindowS (64 banks at least) would then be dropped.
+    const uint32_t window = std::max<uint32_t>(64, static_cast<uint32_t>(kDropWindowS * 1e6 / period_us()));
+    std::deque<uint32_t> recent; // the banks dropped within the window
+    const auto may_drop = [&](uint32_t seq) {
+      if (!_c.drop_late)
+        return false;
+      if (seq < kStartGraceBanks)
+        return true;
+      while (!recent.empty() && seq - recent.front() >= window)
+        recent.pop_front();
+      if ((recent.size() + 1) * kDropShare > window)
+        return false;
+      recent.push_back(seq);
+      return true;
+    };
+    const auto count_drop = [&](uint32_t seq, const std::string &why) {
+      st.drops++;
+      if (st.drops <= 4 || st.drops % 100 == 0)
+        std::fprintf(stderr, "stream: bank %u dropped (%u this run): %s\n", seq, st.drops, why.c_str());
+      if (_c.on_drop)
+        _c.on_drop(seq, why);
+    };
     for (uint32_t seq = 0;; seq++) {
       if (stop && *stop)
         break;
-      const int b = _c.gapped ? 0 : static_cast<int>(seq & 1);
+      int b = _c.gapped ? 0 : static_cast<int>(seq & 1);
       int part = 0;
       BankInfo bi;
       bi.seq = seq;
       bi.bank = b;
       bool stopped = false;
+      std::string drop_why; // set: this bank is dropped once its packets are in (StreamCfg::drop_late)
+      unsigned strays_here = 0;
+      // A fault the stream stays in step after: the bank is dropped if it may be, else the run ends with it.
+      const auto overrun = [&](const std::string &why) {
+        if (!drop_why.empty())
+          return;
+        if (!may_drop(seq))
+          throw std::runtime_error(why);
+        drop_why = why;
+      };
       while (part < 5) {
         InOrderReader::Done d;
         const bool first = seq == 0 && part == 0;
@@ -306,8 +346,24 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
           mark(&Marks::first_pkt);
         if (d.status != LIBUSB_TRANSFER_COMPLETED)
           throw std::runtime_error("bulk-IN status " + std::to_string(d.status));
+        const auto framing = [&] {
+          return "framing: bank " + std::to_string(seq) + " part " + std::to_string(part) + " len " +
+                 std::to_string(d.len) + " desc " + hex12(d.data);
+        };
         const bool c2h = d.len >= 24 && (d.data[11] & 0x10);
-        if (!c2h) {
+        // With drop_late, a transfer of no length the stream sends is a piece of a packet that an overrun cut
+        // or ran into the next (MEASURED, a sink stalled past the posted transfers: ~130-byte pieces, and
+        // 16384-byte transfers). Skipped like a stray (half of such pieces already were: their bit 4 of byte 11
+        // is clear), its bank comes a part short and is dropped; the trailer's seq still says whether the
+        // stream is in step.
+        const bool piece = c2h && _c.drop_late && static_cast<size_t>(d.len) != 24 + kChunk &&
+                           static_cast<size_t>(d.len) != 24 + kTrailerPayload;
+        if (!c2h || piece) {
+          if (piece)
+            overrun(framing() + " (a piece of a packet)");
+          if (_c.drop_late && ++strays_here > kMaxStrays)
+            throw std::runtime_error("framing: bank " + std::to_string(seq) + ": more than " +
+                                     std::to_string(kMaxStrays) + " strays");
           if (st.strays < 8) {
             std::fprintf(stderr, "stream: stray bank %u part %d len %d:", seq, part, d.len);
             for (int i = 0; i < std::min(d.len, 24); i++)
@@ -318,32 +374,93 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
           rd.release();
           continue;
         }
-        const bool trailer = part == 4;
+        bool trailer = part == 4;
+        // The trailer a part early: an overrun made the chip end the bank short (the trailer still says
+        // which bank it ends). The bank is incomplete.
+        if (!trailer && static_cast<size_t>(d.len) == 24 + kTrailerPayload && std::memcmp(d.data, trl_desc, 12) == 0) {
+          overrun(framing() + " (the trailer after " + std::to_string(part) + " of 4 data parts)");
+          trailer = true;
+        }
+        // A data part where the trailer belongs: an overrun lost the trailer (and maybe more). Which bank and
+        // part this is cannot be told, so data parts are skipped up to the next trailer, whose bank is dropped
+        // too (below: the bank in hand is already dropped, so a seq jump drops up to the trailer's bank).
+        if (trailer && _c.drop_late && static_cast<size_t>(d.len) == 24 + kChunk) {
+          overrun(framing() + " (a data part where the trailer belongs)");
+          if (++strays_here > kMaxStrays)
+            throw std::runtime_error("framing: bank " + std::to_string(seq) + ": no trailer in " +
+                                     std::to_string(kMaxStrays) + " packets");
+          rd.release();
+          continue;
+        }
         const uint8_t *want = trailer ? trl_desc : data_desc;
         const size_t want_len = 24 + (trailer ? kTrailerPayload : kChunk);
-        if (static_cast<size_t>(d.len) != want_len || std::memcmp(d.data, want, 12) != 0)
-          throw std::runtime_error("framing: bank " + std::to_string(seq) + " part " + std::to_string(part) +
-                                   " len " + std::to_string(d.len) + " desc " + hex12(d.data));
+        if (static_cast<size_t>(d.len) != want_len)
+          throw std::runtime_error(framing());
+        if (std::memcmp(d.data, want, 12) != 0) {
+          // A data part of the right length whose descriptor the ADC overwrote before it went out (an
+          // overrun). The trailer's descriptor is not in the ring: a wrong one means the stream is out of step.
+          if (trailer)
+            throw std::runtime_error(framing());
+          overrun(framing());
+        }
         if (!trailer) {
           std::memcpy(bank.data() + chunk_off(part), d.data + 24, kChunk);
         } else {
           std::memcpy(bank.data(), d.data + 24, kPrefix);
-          uint32_t stamp[4];
-          std::memcpy(stamp, d.data + 24 + kPrefix, sizeof stamp);
-          if (stamp[0] != seq)
-            throw std::runtime_error("trailer seq " + std::to_string(stamp[0]) + " != " + std::to_string(seq));
-          bi.late_us = static_cast<int32_t>(stamp[2] - stamp[1]) / 5.0;
-          bi.ship_us = static_cast<int32_t>(stamp[3] - stamp[2]) / 5.0;
-          bi.end_us = static_cast<int32_t>(stamp[3] - stamp[1]) / 5.0;
+          TrailerStamps ts;
+          std::memcpy(&ts, d.data + 24 + kPrefix, sizeof ts);
+          if (ts.seq != seq) {
+            // A trailer from further on. The program skipped banks it would have started too late
+            // (StreamCfg::skip_late_us) and counts them; an overrun can also lose whole packets, trailers
+            // included (the chip's RX FIFO overflowed while the host was not reading). If the count explains
+            // the whole jump and nothing was wrong with the bank in hand, this is the bank after the skipped
+            // ones, whole and on time. Otherwise the packets read since the last trailer may be several banks'
+            // and every bank up to this one is dropped. A jump back, or past the drop window, ends the run.
+            const uint32_t jump = ts.seq - seq, chip = ts.skipped - st.skipped;
+            if (!_c.drop_late || chip > jump || jump > window)
+              throw std::runtime_error("trailer seq " + std::to_string(ts.seq) + " != " + std::to_string(seq));
+            const bool whole = drop_why.empty() && chip == jump;
+            for (uint32_t i = seq; i != ts.seq; i++) {
+              const bool counted = i == seq && !drop_why.empty(); // (the bank in hand, already through may_drop)
+              if (!counted && !may_drop(i))
+                throw std::runtime_error("trailer seq " + std::to_string(ts.seq) + " != " + std::to_string(seq) +
+                                         ": too many banks dropped");
+              count_drop(i, counted ? drop_why : whole ? "skipped by the chip (it would have started too late)"
+                                                       : "lost in an overrun");
+            }
+            if (chip && (st.skipped < 8 || (st.skipped + chip) / 500 != st.skipped / 500))
+              std::fprintf(stderr, "stream: the chip skipped %u bank(s) before bank %u, too late for them (%u this run)\n",
+                           chip, ts.seq, st.skipped + chip);
+            st.skipped = ts.skipped;
+            seq = ts.seq;
+            b = static_cast<int>(seq & 1);
+            bi.seq = seq;
+            bi.bank = b;
+            drop_why.clear();
+            if (!whole)
+              overrun("bank " + std::to_string(seq) + ": after lost banks (its packets may be another bank's)");
+          } else if (ts.skipped != st.skipped) {
+            // The count moved with no seq jump: banks were skipped and as many lost; what was read is not
+            // this bank alone
+            st.skipped = ts.skipped;
+            overrun("bank " + std::to_string(seq) + ": the chip's skip count moved without a seq jump");
+          }
+          bi.late_us = static_cast<int32_t>(ts.start5 - ts.target5) / 5.0;
+          bi.ship_us = static_cast<int32_t>(ts.end5 - ts.start5) / 5.0;
+          bi.end_us = static_cast<int32_t>(ts.end5 - ts.target5) / 5.0;
           if (!_c.gapped && bi.end_us * 5 > budget5) // gapped: the LA is stopped while a bank ships
-            throw std::runtime_error("deadline: bank " + std::to_string(seq) + " ended " +
-                                     std::to_string(bi.end_us) + " us after due");
+            overrun("deadline: bank " + std::to_string(seq) + " ended " + std::to_string(bi.end_us) + " us after due");
         }
         rd.release();
-        part++;
+        part = trailer ? 5 : part + 1;
       }
       if (stopped)
         break;
+      if (!drop_why.empty()) {
+        seen[b] = true; // (the CPU shipped it: its descriptors and sentinel are in the ring as for any bank)
+        count_drop(seq, drop_why);
+        continue;
+      }
       // CPU-written windows: descriptors ([104,128) and the 24 bytes before chunks 1..3) and the
       // sentinel in the last sample. In live data the ADC must have overwritten all of them.
       uint8_t *tail = bank.data() + kBankBytes - 8;
