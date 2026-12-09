@@ -73,6 +73,9 @@ static double budget_us(int rate_sel) { return Stream8822b::kBankSamples / Recei
 // A continuous run's slowest bank, over a short gapped run's: +4.7 % measured on the Cardputer Zero (1827 us
 // over minutes vs 1745 us in 32 banks; the LA runs meanwhile, and a longer run meets a slower bank).
 static constexpr double kShipMargin = 1.08;
+// USB 3: the slowest a 64 KiB bank shipped (StreamStats::ship_max_us), 8812BU on xHCI 67:00.4, 20 and 40 MS/s,
+// 30-60 s runs (2026-12-09): the C2H engine's ceiling, so about the same on any good USB 3 port.
+static constexpr double kShipUsb3Us = 180;
 
 // The latest of a short gapped run's banks to finish shipping (BankInfo::end_us: from its due time, as a
 // continuous run's deadline counts), at the fastest rate of the width open() tuned (the shortest
@@ -488,6 +491,11 @@ void Receiver::worker() {
       c.drain_ms = 2;
     c.live_igi = live_gain(cur, step >= 0) ? &_live_igi : nullptr;
     c.drop_late = true; // a bank the host collected too late is dropped, not a restart (BankMeta::gap)
+    // The chip skips a bank it would start too late to ship whole before the ADC is back at it: period - guard
+    // - the link's shipping time (USB 2: what open() measured; USB 3: kShipUsb3Us), at least 5 us. Without the
+    // link's time (an unmeasured USB 2 link) it ships every bank, as before.
+    if (const double ship = _caps.superspeed ? kShipUsb3Us : _caps.ship_us; ship > 0)
+      c.skip_late_us = std::max(5.0, Stream8822b::kBankSamples / fs * 1e6 - c.guard_us - ship);
     c.on_drop = [&](uint32_t, const std::string &) {
       std::lock_guard<std::mutex> l(_m);
       _st.drops++;

@@ -27,9 +27,12 @@
 #   +0x00 magic 0x57535431 ("WST1")  +0x04 seq (banks shipped)   +0x08 state (1 = running)
 #   +0x0C target5 (current bank)     +0x10 t_arm (us)           *+0x14 arm LA (0 = synthetic)
 #  *+0x18 period5                   *+0x1C guard5               *+0x20 data descriptor word 0
-#  *+0x24 gapped (1) / continuous (0)
+#  *+0x24 gapped (1) / continuous (0)   (+0x28..+0x30: reserved, 0)
+#  *+0x34 skip5: a bank that would start more than this after due is skipped (fifths; 0: never)
+#  *+0x38 banks skipped (seeded 0)
 #  *+0x100, +0x140 bank 0 / 1 records: +0 bank CPU base, +4 + 8k {descriptor CPU addr, request}
-# Trailer payload (RX SRAM, CPU 0xb8701018): 128 B prefix, then seq, target5, start5, end5.
+# Trailer payload (RX SRAM, CPU 0xb8701018): 128 B prefix, then ten words: seq, target5, start5, end5,
+# five reserved (0), banks skipped (+36) (fpvDROID's TrailerStamps layout).
         .set    noreorder
         .set    mips16
 
@@ -91,6 +94,30 @@ bank:   lw      $3, 0x24($16)
         addu    $2, $2, $4
         sw      $2, 0x0c($16)           # target5 = now5 + period5 + guard5
 5:      lw      $5, 0x0c($16)           # a1 = target5
+        # A bank that would start this late cannot go out whole before the ADC is back at its start (the host
+        # sets the limit from the link's shipping time): not shipped. seq and the target move on, the count goes
+        # in the trailer, and the next bank goes on time. Without this, after the host stopped reading the
+        # program shipped every bank late until it had caught up, with the link's ~20 % headroom at 40 MS/s.
+        # (After fpvDROID / Play RX.)
+        lw      $3, 0x34($16)
+        beqz    $3, 2f
+        NOW5
+        subu    $2, $2, $5              # how late it would start (fifths, signed)
+        lw      $3, 0x34($16)
+        slt     $3, $2                  # T = limit < late
+        bteqz   2f
+        lw      $2, 0x18($16)
+        addu    $5, $5, $2
+        sw      $5, 0x0c($16)           # target5 += period5
+        lw      $2, 4($16)
+        addiu   $2, 1
+        sw      $2, 4($16)              # seq++
+        lw      $2, 0x38($16)
+        addiu   $2, 1
+        sw      $2, 0x38($16)           # banks skipped
+        li      $2, 0x40
+        xor     $7, $2                  # other bank record (continuous only: gapped seeds skip5 = 0)
+        b       5b
 2:      NOW5
         subu    $2, $2, $5
         slti    $2, 0                   # T = now5 < target5
@@ -139,6 +166,8 @@ bank:   lw      $3, 0x24($16)
         NOW5
         LI32    $6, 0xb8701098
         sw      $2, 12($6)              # end5
+        lw      $2, 0x38($16)
+        sw      $2, 36($6)              # banks skipped so far
         lw      $6, 0($7)
         LI32    $2, 0xfff8
         addu    $6, $6, $2              # a2 = last sample of the bank

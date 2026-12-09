@@ -405,3 +405,9 @@ Evidence: `evidence/phase0/doctor-8812bu-ch{6,1}.{jsonl,stderr}`, `evidence/phas
   through: the limit is now a quarter of the last 0.5 s. Without skipping the pieces, 40 MS/s still restarted
   on most stalls (framing, len 24..16384). Final: 0 restarts for stalls up to ~2.5x the posted transfers'
   time on USB 3 and 100 ms on USB 2; gaps exact. FINDINGS "A late bank is dropped", `evidence/bank-drops/`.
+
+## 2026-12-09 — the on-chip program skips a late bank (#41; user: verify it before #34)
+- `stream8822b.S` skips a bank it would start too late (DMEM +0x34 limit, +0x38 count, trailer +36, fpvDROID's
+  layout, so #34's pulse count fits at +16). Drops per pause fell to the overrun (40 MS/s: ~4x fewer). The first
+  host read the count at +32 and saw every jump as lost banks: fixed, and a seq jump the count does not
+  explain now drops up to the trailer's bank instead of ending the run. FINDINGS "The on-chip program skips".

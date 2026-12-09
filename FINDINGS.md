@@ -690,8 +690,7 @@ One unit, desktop, USB 3 and USB 2 alike (`wsdr_probe shipbench`, 200 reps each)
   at 2.5 MS/s; every gap reported exactly (`seq` and `t_utc` agree with it), and 0 drops in 60 s at 40 MS/s
   without stalls. A restart's hole is ~130 ms; a dropped stretch lasts longer than the pause that caused it
   (a 30 ms pause at 40 MS/s: ~87 ms of banks dropped), as the chip stays late for a while after the host is
-  back (fpvDROID's on-chip "skip a bank it is too late for" is the fix for that; it changes the program and
-  the trailer, which #34 also changes).
+  back (fixed by the on-chip skip below).
 - **The limit is in time, not banks:** after a run's first 4 banks, a drop that would make more than a
   quarter of the banks of the last 0.5 s dropped ends the run (a host that keeps falling behind still
   reaches the Receiver's fault handling). fpvDROID's "more than 4 within 64 banks" is 0.8 ms at 40 MS/s
@@ -701,6 +700,20 @@ One unit, desktop, USB 3 and USB 2 alike (`wsdr_probe shipbench`, 200 reps each)
 - **wsdr-studio** (its main, built on this branch): its e2e test passes; with its whole process frozen 15 ms ten
   times at 40 MS/s it restarted 0 times (10 on its current wifi-sdr pin), and a recording across a freeze ends
   before the gap through studio's own `seq` check, the file intact.
+
+### The on-chip program skips a bank it is too late for (8822B, 2026-12-09, `evidence/late-skip/`)
+- **Why a pause cost more than itself:** after the host is back the program still ships every bank, each
+  starting late, and the link has little headroom over the data (at 40 MS/s a 64 KiB bank ships in ~180 us of
+  its 205 us), so it takes ~5x the overrun to catch up, all of it dropped banks.
+- **The skip** (after fpvDROID / Play RX): before a bank, if it would start more than `skip5` after due, the
+  program does not ship it: seq and the target move on and the count goes in the trailer (+36, fpvDROID's
+  ten-word layout). `skip_late_us` = period - guard - the link's shipping time (USB 3: 180 us measured; USB 2:
+  the link probe's), at least 5 us. A seq jump the count explains is dropped banks (`BankMeta::gap`); one it
+  does not (whole packets lost in an overrun) drops every bank up to the trailer's, the one in hand included.
+- **Measured:** drops per pause fell to the overrun itself (40 MS/s, 30 ms stalls: 426 -> 99 banks, overrun
+  95; 2.5 MS/s, 100 ms: 31.7 -> 17, overrun 17.7). 0 restarts for stalls to 50 ms at 40 MS/s, 80 ms at 20 and
+  150 ms at 2.5 (each restarted before); 0 skips in clean runs. wsdr-studio frozen 15 / 30 / 50 ms ten times at
+  40 MS/s: 0 restarts each (its current pin: 10). Soapy: one overflow per freeze.
 
 ### Unknowns (Phase 2 exit list)
 1. Does dbg port 0x8fc = 0 give a live bus on *our* unit? devourer reports dbg_port 0 as dead and uses
