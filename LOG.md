@@ -422,3 +422,10 @@ Evidence: `evidence/phase0/doctor-8812bu-ch{6,1}.{jsonl,stderr}`, `evidence/phas
 ## 2026-12-09 — guard_us 4 at 40 MS/s (#41, fpvDROID PR 58)
 - No stale banks on this host at 20, 8 or 4 us (60 s each, twice); 4 us raises the margin from 4 to 20 us, which
   is what a slower host needs. The Receiver uses it for continuous 40 MS/s on the 8812BU. `evidence/guard/`.
+
+## 2026-12-09 — The Receiver in a browser (#41, after kepyur)
+- `web/`: wsdrcore as WebAssembly over WebUSB plus a test page. The stream's reads are posted from JavaScript
+  (`src/bulkin_js.h`, from gilankpam/wifi-sdr kepyur-base), here with back-pressure. Emscripten 4.0.12
+  (7.0's libc++ breaks libusb 1.0.29's backend).
+- Chrome for Testing on Linux, USB 3: depth 512 takes 40 MS/s from 2.0-2.7 % dropped banks to 0.003-0.14 % (median 0.04 %); libusb's own
+  reader stays at 6 %. Pauses up to ~50 ms are absorbed by the ring. `evidence/web/`.

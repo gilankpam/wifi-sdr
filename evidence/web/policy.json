@@ -1,0 +1,17 @@
+{
+    "WebUsbAllowDevicesForUrls": [
+        {
+            "devices": [
+                {
+                    "vendor_id": 3034,
+                    "product_id": 47122
+                }
+            ],
+            "urls": [
+                "http://localhost:8093",
+                "http://localhost:8094",
+                "http://localhost:8095"
+            ]
+        }
+    ]
+}

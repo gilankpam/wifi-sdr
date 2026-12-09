@@ -1,0 +1,10 @@
+# After the review fixes (2026-12-09): N-40 default 40 MS/s; d1024 depth 1024 (fallback; N-40-d1024's log line counted reads posted, a bug fixed before N2, which logs reads in flight);
+# 40to20 a set(); s100 100 ms stalls each second; both-20 both dongles visible (it opened the USB 2 one: gapped).
+N-40          "banks":97464 "restarts":0 "drops":23 "seq_bad":0 "gens":1 "stalls":0 
+N-40-d1024    "banks":97463 "restarts":0 "drops":0 "seq_bad":0 "gens":1 "stalls":0 running with 12857 reads
+
+N2-40-d1024   "banks":48577 "restarts":0 "drops":0 "seq_bad":0 "gens":1 "stalls":0 running with 1005 reads
+
+N-40to20      "banks":75865 "restarts":0 "drops":23 "seq_bad":0 "gens":2 "stalls":0 
+N-40-s100     "banks":91889 "restarts":0 "drops":5583 "seq_bad":0 "gens":1 "stalls":19 
+N-both-20     "banks":9988 "restarts":0 "drops":0 "seq_bad":0 "gens":1 "stalls":0 
