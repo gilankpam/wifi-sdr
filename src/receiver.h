@@ -44,9 +44,11 @@ struct RxSettings {
                         // (8812BU, gapped only: 80 MHz width + vendor BW80 RX DFIR, ~77 MHz at -6 dB)
   bool wide = true;     // at 40 MS/s: 40 MHz channel width (8812BU: + vendor BW40 RX DFIR; 8822C: devourer's
                         // BW40 set opens its filter, flat to +-17 MHz, measured). 8812BU at 20 MS/s: also a
-                        // 40 MHz channel, with devourer's BW20 DFIR (+-10 MHz): at 20 MHz width the OFDM
-                        // CCA/AGC freezes the LA in 120-sample runs (~7000/s with a strong analog FPV signal;
-                        // 0 at 40 MHz width or with CCA off, measured)
+                        // 40 MHz channel, with the BW20 DFIR (+-10 MHz; dfir_for) at fixed gain: with CCA on
+                        // the OFDM CCA/AGC freezes the LA in 120-sample runs wherever the BW20 DFIR's 0xc20/0xe20
+                        // [31] bit is set (~7000/s at 20 MHz width with a strong analog FPV signal; ~9000/s at
+                        // 40 MHz width with BW20 and a cabled OFDM signal; 0 with BW40 or with CCA off, measured:
+                        // FINDINGS §4). So with agc the 40 MHz channel keeps the BW40 DFIR and ±10..20 MHz folds.
   bool narrow = true;   // 8812BU below 20 MS/s: a 10 MHz channel at 10 MS/s and a 5 MHz one at 5 and 2.5 MS/s
                         // (devourer's narrowband re-clock divides the baseband and the LA clock by 2 / 4: the
                         // width is the anti-alias filter). false: a 20 MHz channel, folded 2 / 4 / 8 times
@@ -259,10 +261,17 @@ public:
     return std::abs(s.freq - centre_for(s, cu)) <= rate_of(s.rate_sel) / 2 + 1;
   }
   // The band is the whole channel width (8812BU: the vendor BW40/80 RX DFIR) only where the rate carries
-  // it; a 40 MHz channel at 20 MS/s keeps the BW20 DFIR (+-10 MHz) so nothing aliases into the band.
-  static bool full_width(const RxSettings &s, bool cu) {
-    const int w = width_of(s, cu);
-    return w >= 40 && rate_of(s.rate_sel) >= w * 1e6;
+  // it; a 40 MHz channel at 20 MS/s gets the BW20 DFIR (+-10 MHz, dfir_for) at fixed gain so nothing aliases
+  // into the band.
+  static bool full_width(int width, int rate_sel) { return width >= 40 && rate_of(rate_sel) >= width * 1e6; }
+  static bool full_width(const RxSettings &s, bool cu) { return full_width(width_of(s, cu), s.rate_sel); }
+  // The 8812BU's RX DFIR (LaRingCfg::dfir): the channel's own set where the rate carries the whole width,
+  // else BW20 (the vendor's set for 20 / 10 / 5 MHz too). Except with the chip AGC (CCA on) on a 40 MHz
+  // channel: there the BW20 set freezes the LA (RxSettings::wide), so it keeps the channel's own set and
+  // the band folds. Always written, never left to devourer, whose choice has changed under us before
+  // (FINDINGS §4, OpenIPC/devourer#497).
+  static int dfir_for(int width, int rate_sel, bool agc) {
+    return full_width(width, rate_sel) || (agc && width >= 40) ? width : 20;
   }
   // The hardware centre channel (the RF's channel; 5 MHz grid) for a requested centre at a width, and
   // the primary 20 MHz channel + devourer ChannelOffset that put the centre there.

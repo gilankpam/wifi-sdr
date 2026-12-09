@@ -17,9 +17,11 @@
 //   sample rate  native LA rates, no resampling: 2.5 / 5 MS/s on USB 2; on USB 3 also 10 / 20 / 40 MS/s.
 //                At 40 MS/s the radio runs at 40 MHz channel width with the vendor 40 MHz RX DFIR, so
 //                the whole +-20 MHz is real (bandwidth 40 MHz; setBandwidth <= 25 MHz forces the 20 MHz
-//                path). Below 40 MS/s the band is devourer's BW20 DFIR (bandwidth min(rate, 18.4 MHz);
+//                path). Below 40 MS/s the band is the BW20 DFIR (bandwidth min(rate, 18.4 MHz);
 //                FINDINGS §4, notes/wide-tap.md); the 8812BU at 20 MS/s tunes a 40 MHz channel under
-//                it (no frozen-sample runs; 20 MHz at the ends of 5 GHz), as wsdr::Receiver does. The
+//                it (20 MHz at the ends of 5 GHz), as wsdr::Receiver does. With the chip AGC on
+//                (setGainMode true) that channel keeps the BW40 DFIR, because BW20 with CCA on freezes the
+//                capture: +-20 MHz folds into the 20 MS/s, and the bandwidth reported is 40 MHz. The
 //                8812BU below 20 MS/s tunes a 10 / 5 MHz channel (RxSettings::narrow): bandwidth
 //                min(rate, 8.8 / 4.8 MHz), the flat part of those filters (notes/usb2-bandwidth-ideas.md)
 //   8812CU       USB 2 only here: 2.5 / 5 MS/s, 20 MHz path.
@@ -456,7 +458,9 @@ public:
   double getBandwidth(const int, const size_t) const override { return bandwidth_of(_rx.settings()); }
   double bandwidth_of(const RxSettings &s) const {
     const int w = Receiver::width_of(s, _caps.cu);
-    if (Receiver::full_width(s, _caps.cu))
+    // the band the filter passes (8812BU: the DFIR dfir_for writes; with the chip AGC a 40 MHz channel at
+    // 20 MS/s keeps BW40 and folds)
+    if (Receiver::full_width(s, _caps.cu) || (!_caps.cu && Receiver::dfir_for(w, s.rate_sel, s.agc) >= 40))
       return w * 1e6;
     // the 5 / 10 MHz widths: flat to +-2.4 / +-4.4 MHz (measured)
     return std::min(Receiver::rate_of(s.rate_sel), w == 5 ? 4.8e6 : w == 10 ? 8.8e6 : kAnalogBw);

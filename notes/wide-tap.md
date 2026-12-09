@@ -6,8 +6,8 @@ there a genuine 80 MS/s tap?
 **Yes, both.** Two independent ways, both measured on our 8812BU (USB3, fixed gain `--igi 0x30 --nocca`):
 
 1. **dma 0 + the vendor RX DFIR for the width.** The ~20 MHz limit was the RX DFIR, not the LA tap. devourer
-   writes the BW20 DFIR set at every width; the vendor's `phydm_rxdfirpar_by_bw_8822b` uses other values at
-   40 and 80 MHz. With the vendor values:
+   writes the BW20 DFIR set at every width (until OpenIPC/devourer#497, 2026-10-26: since then the set for the
+   width); the vendor's `phydm_rxdfirpar_by_bw_8822b` uses other values at 40 and 80 MHz. With the vendor values:
    - BW80, rate_sel 0: **genuine 80 MS/s** (adjacent duplicates 0.0001, was 0.50), floor −6 dB at ±37 MHz,
      −10 dB at ±39 MHz, 12-bit, same word layout as today.
    - BW40, rate_sel 1: 40 MS/s with the full ±20 MHz (was ±10.9 at −6 dB).

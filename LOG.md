@@ -387,3 +387,12 @@ Evidence: `evidence/phase0/doctor-8812bu-ch{6,1}.{jsonl,stderr}`, `evidence/phas
   (it had kept going, leaving gaps); a failed open removes what it created; SigMF extras go under
   `wsdr:extra`. wsdr_probe and wsdr_cu stream through Recorder (wsdr_probe's own ring removed; wsdr_cu no
   longer writes on the USB callback).
+
+## 2026-12-09 — PR 39 (8812BU 20 MS/s BW20 DFIR) and PR 40 (configure reads) on the cabled bench
+- Two 8812BUs, both on USB 2: RX bus 1 (gapped 20 MS/s), TX bus 7 (`wsdr_txprobe`, 50 dB cabled).
+- #39: BW20 suppresses a tone 15 MHz off by 25-27 dB (fpvDROID saw 17 dB at 12.4 MHz). With the chip AGC on,
+  BW20 freezes the LA at 40 MHz width under OFDM (~9000 runs/s), from the 0xc20/0xe20[31] bit, which is also
+  what filters. `dfir_for` now keeps BW40 with AGC on. FINDINGS §4, `evidence/rate20-dfir/`.
+- #40: a libusb control-transfer log (LD_PRELOAD) of main vs the branch: every write identical (address,
+  value, order) except the duplicate MAC RX block; 22 transfers fewer at the first stream start, 18 at the
+  second (no DFIR written).
