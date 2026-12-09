@@ -431,7 +431,7 @@ Evidence: `evidence/phase0/doctor-8812bu-ch{6,1}.{jsonl,stderr}`, `evidence/phas
   reader stays at 6 %. Pauses up to ~50 ms are absorbed by the ring. `evidence/web/`.
 
 ## 2026-12-09 — Stale banks reported; a lead on the RX-DMA stall (#41)
-- `BankMeta::stale` and `RxStatus::stale` (after fpvDROID PR 58): the stream's stale-bank check reaches the app.
+- `BankMeta::stale` and `RxStatus::stale` (after fpvDROID PR 58): the stream's stale-bank check reaches a Receiver's sink.
   With a -20 us test wait 15 844 banks were flagged and the sink saw all of them; at the 4 us wait, 0 in 30 s.
   `evidence/stale/`.
 - FINDINGS "The RX-DMA stall": fpvDROID's measurements of what sets it off (their `c2h-wedge.md`).
