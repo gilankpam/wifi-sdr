@@ -15,8 +15,8 @@ namespace wsdr {
 enum class Usb3Switch {
   NotNeeded,    // already SuperSpeed
   Unsupported,  // not an 8822B, or the chip does not advertise mode switching
-  AlreadyTried, // a switch was attempted since power-up (USB 2 port or cable?), or the chip powered up so
-                // (request_usb3's force)
+  AlreadyTried, // a switch was attempted since power-up (USB 2 port or cable?), or the chip powered up with
+                // USB23_SW_MODE 2 (request_usb3's force switches anyway)
   Requested,    // written; the device is re-enumerating now (rescan in ~1-3 s)
   Failed,       // could not open / talk to the device (detail says why)
 };
@@ -25,7 +25,9 @@ const char *usb3_switch_name(Usb3Switch r);
 // The adapter at bus/port (port path "1" or "1.2"). Opens it briefly; nothing else may hold it.
 // force: switch even when the chip reads as if it had tried already (AlreadyTried: USB23_SW_MODE is 2 at
 // USB 2). A switch on a link without USB 3 lines just comes back at USB 2, but a chip can also power up that
-// way without having tried (seen on a Mac, fpvDROID / Play RX), and then only force switches it.
+// way without having tried (seen on a Mac, fpvDROID / Play RX), and then only force switches it. Force once per
+// plug: on a link without USB 3 lines the chip comes back at USB 2 with mode 2 again, so forcing on every
+// attach would switch it for ever.
 Usb3Switch request_usb3(uint16_t pid, int bus, const std::string &port, std::string *detail = nullptr,
                         bool force = false);
 // Back to USB 2 without a replug (the vendor driver's 3 -> 2 switch; tests of the USB 2 paths). The

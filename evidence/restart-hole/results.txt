@@ -30,3 +30,9 @@ every config: 0 start retries, 0 re-opens, one restart per fault.
 this branch (10 / 10):
   clean    "banks":128677 "restarts":97 "med_ms":37.90,"p95_ms":40.96
   dirty    "banks":127296 "restarts":17 "med_ms":228.93,"p95_ms":231.59
+
+## Review fixes re-checked (USB 2, bus 1, 2.5 MS/s, 15 s, --gain-hop 35:100; pipefail.c PIPEFAIL_CODE)
+every 7th live-gain transfer refused (LIBUSB_ERROR_PIPE): 0 restarts, 109 resends
+every 7th timed out (LIBUSB_ERROR_TIMEOUT): 109 restarts, 0 resends (a timeout is no refusal: the run ends)
+faults on a healthy stream (table reads fail, --gain-hop 35:300): 44 restarts, hole median 91.9 ms, p95 118
+(USB 2's start is slower; main not measured there)

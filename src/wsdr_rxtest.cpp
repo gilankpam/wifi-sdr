@@ -152,6 +152,9 @@ int main(int argc, char **argv) {
   // run's previous one by 1 + gap (must stay 0)
   uint64_t gap_banks = 0, gap_events = 0, seq_bad = 0, seq_prev = 0;
   std::vector<double> holes; // continuous runs: from one run's last sample to the next run's first (a restart's hole)
+  double prev_bank_s = 0; // the previous bank's length, mode and sweep step (sink thread only)
+  bool prev_gapped = false;
+  int prev_step = -1;
   holes.reserve(4096);
   auto stall_next = clk::now() + std::chrono::duration_cast<clk::duration>(std::chrono::duration<double>(stall_every_ms / 1e3));
   uint64_t stalls = 0;
@@ -199,8 +202,12 @@ int main(int argc, char **argv) {
       stamp_err_max = std::max(stamp_err_max, std::abs(m.t_utc - stamp_prev - (1.0 + m.gap) * bank_s));
     if (m.gen == stamp_gen && stamp_prev > 0 && m.seq != seq_prev + 1 + m.gap)
       seq_bad++;
-    if (m.gen != stamp_gen && stamp_prev > 0 && !m.gapped && m.step < 0 && holes.size() < holes.capacity())
-      holes.push_back(m.t_utc - (stamp_prev + bank_s));
+    if (m.gen != stamp_gen && stamp_prev > 0 && !m.gapped && m.step < 0 && !prev_gapped && prev_step < 0 &&
+        holes.size() < holes.capacity())
+      holes.push_back(m.t_utc - (stamp_prev + prev_bank_s)); // (the previous run's own bank length)
+    prev_bank_s = bank_s;
+    prev_gapped = m.gapped;
+    prev_step = m.step;
     seq_prev = m.seq;
     gap_banks += m.gap;
     gap_events += m.gap > 0;

@@ -178,11 +178,13 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
           throw std::runtime_error("live gain: the IGI write does not hold"); // a restart sets it (la.igi)
         again();
       }
-    } catch (const UsbError &) {
+    } catch (const UsbError &e) {
+      if (e.code != LIBUSB_ERROR_PIPE) // (a timeout blocks for a second: that is no refusal, the run ends)
+        throw;
       // MEASURED elsewhere (gilankpam/wifi-sdr 6b70d22, Quest 3S, USB 3, 40 MS/s: ~1 in 4-6 min): the chip now
       // and then refuses one of these EP0 transfers (LIBUSB_ERROR_PIPE) while bulk-IN goes on. Ending the run
       // for it cost a restart; the same step goes again with the next bank, within the same 16 tries. (An
-      // adapter that is gone fails them all, and bulk-IN with them.)
+      // adapter that is gone fails them all, and bulk-IN with them.) Only a refusal: anything else ends the run.
       if (++live_fails > 16)
         throw;
       if (_c.gain_retries)

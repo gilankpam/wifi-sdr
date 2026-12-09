@@ -81,7 +81,10 @@ static constexpr double kShipUsb3Us = 180;
 // ones, evidence/restart-hole/): 100 + 30 ms left a 151 ms hole, 10 + 10 a 38 ms one, every start the first
 // time, no stray or extra fault after a dirty restart either (0 + 2 the same, on fewer runs). 10 + 10 is also
 // what fpvDROID / Play RX ship with. The 100 ms pause had no measurement behind it.
-static constexpr int kFaultPauseMs = 10;
+// Only for the first fault in a row (later ones, and the 8812CU's, which is not measured, keep 100 ms: a
+// passing condition gets time to pass before the re-opens and StreamFailing), and the short drain only for a
+// start with the faulted run's settings (8822B; Stream8822c keeps its own 30 ms).
+static constexpr int kFaultPauseMs = 10, kFaultPauseLongMs = 100;
 static constexpr unsigned kFaultDrainMs = 10;
 
 // The latest of a short gapped run's banks to finish shipping (BankInfo::end_us: from its due time, as a
@@ -405,7 +408,8 @@ void Receiver::worker() {
   // the last run ended a sweep step cleanly: the next step may drain for 2 ms (StreamCfg::drain_ms);
   // after a start, a re-open, a fault or a settings change it drains the full 30
   bool warm = false;
-  bool after_fault = false; // the last run ended on a fault and was not followed by a re-open
+  bool after_fault = false; // the last run ended on a fault and was not followed by a re-open or a failed retune
+  uint32_t fault_cfg = 0;    // the settings generation of the run that faulted
   unsigned short_depth = 0; // the last shortfall of posted transfers reported
   while (_active) {
     // Let a burst of setter calls settle before restarting.
@@ -481,6 +485,7 @@ void Receiver::worker() {
         break;
       }
       set_state(RxState::Error, std::string("retune to channel ") + std::to_string(ch) + " failed: " + e.what());
+      after_fault = false;
       std::this_thread::sleep_for(std::chrono::milliseconds(200));
       continue;
     }
@@ -499,7 +504,7 @@ void Receiver::worker() {
     StreamCfg c = stream_cfg(cur, width, _caps);
     if (step >= 0 && warm) // a sweep step's restart after a clean one (8822B; StreamCfg::drain_ms)
       c.drain_ms = 2;
-    else if (after_fault)
+    else if (after_fault && cfg == fault_cfg)
       c.drain_ms = kFaultDrainMs;
     after_fault = false;
     c.live_igi = live_gain(cur, step >= 0) ? &_live_igi : nullptr;
@@ -667,7 +672,9 @@ void Receiver::worker() {
       continue;
     }
     after_fault = true;
-    std::this_thread::sleep_for(std::chrono::milliseconds(kFaultPauseMs));
+    fault_cfg = cfg;
+    std::this_thread::sleep_for(
+        std::chrono::milliseconds(consecutive_faults <= 1 && !_caps.cu ? kFaultPauseMs : kFaultPauseLongMs));
   }
 }
 

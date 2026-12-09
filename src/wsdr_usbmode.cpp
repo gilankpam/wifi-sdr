@@ -34,6 +34,10 @@ int main(int argc, char **argv) {
       return 2;
     }
   }
+  if (force && to != 3) {
+    std::fprintf(stderr, "--force applies to --to 3 only\n");
+    return 2;
+  }
   if (bus < 0 || port.empty() || (to != 2 && to != 3)) {
     std::fprintf(stderr, "usage: wsdr_usbmode --bus N --port P --to 2|3 [--pid 0xb812] [--force]\n");
     return 2;
