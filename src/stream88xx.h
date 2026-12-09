@@ -110,7 +110,7 @@ public:
   // In time, not banks: a bank is 205 us at 40 MS/s and 3.3 ms at 2.5 MS/s.
   static constexpr uint32_t kStartGraceBanks = 4, kDropShare = 4;
   static constexpr double kDropWindowS = 0.5;
-  static constexpr unsigned kMaxStrays = 256; // skipped transfers (MAC RX frames, pieces) in one bank: more end the run
+  static constexpr unsigned kMaxStrays = 256; // drop_late: skipped transfers (MAC RX frames, pieces) in one bank: more end the run
 
   Stream8822b(Session &s, const StreamCfg &c) : _s(s), _c(c) {}
   double fs() const { return 80e6 / (1u << (_c.la.rate_sel + _c.clk_shift)); }

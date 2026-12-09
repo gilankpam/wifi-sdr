@@ -89,7 +89,8 @@ struct RecInfo {
   std::string path;      // data file
   uint64_t samples = 0;  // per path, in the file
   uint64_t bytes = 0;
-  uint64_t dropped = 0;  // banks not written: the ring was full (the file ends at the first), or a write failed
+  uint64_t dropped = 0;  // banks not written: the ring was full or the stream lost some (the file ends at the
+                         // first), or a write failed
   std::string error;
 };
 
@@ -100,9 +101,10 @@ public:
   // Returns the data file's path. Throws as RecFile::open does.
   std::string start(const RecOpts &o);
   // From one producer thread at a time: copies the bank into the ring. false: not recording, a wrong-size
-  // bank, or a bank dropped (and counted): the ring was full, or a write had failed. The first drop ends
-  // the file there, so it never has a gap: every later push is dropped too.
-  bool push(const uint8_t *bank, size_t bytes);
+  // bank, or a bank dropped (and counted): the ring was full, a write had failed, or the stream lost banks
+  // just before this one (gap: BankMeta::gap; pass it from a Receiver sink). The first drop ends the file
+  // there, so it never has a gap: every later push is dropped too.
+  bool push(const uint8_t *bank, size_t bytes, uint32_t gap = 0);
   // Drains the ring, closes the file. `extra` as RecFile::close. false if a write or the close failed.
   bool stop(const std::string &extra = "");
   RecInfo info() const;
@@ -121,6 +123,7 @@ private:
   std::vector<uint8_t> _ring;
   std::atomic<uint64_t> _put{0}, _got{0}, _dropped{0}, _samples{0}, _bytes{0};
   std::atomic<bool> _active{false}, _failed{false}, _quit{false}, _full{false};
+  bool _gap = false; // _full because the stream lost banks (push's gap), not the ring (producer thread; read in stop())
   std::atomic<int> _pushers{0}; // push() calls in flight (stop() waits for them before the ring goes)
   std::thread _t;
   RecFile _f;

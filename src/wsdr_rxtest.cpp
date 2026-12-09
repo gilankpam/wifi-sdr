@@ -12,7 +12,8 @@
 //   one's first (dead: tune, restart and the wait for the slot), and the share of the slots listened to. --t0 S: the grid's start
 //   (UTC s; default the second after next): two processes given the same one step together.
 //   --wide20: the 20 MHz channel below 20 MS/s instead of the narrowband widths (RxSettings::narrow).
-//   --dump FILE: path A of the first stream run as int16 I/Q pairs (up to --seconds, at most 60 s), for a PSD.
+//   --dump FILE: path A of the first stream run as int16 I/Q pairs (up to --seconds, at most 60 s, and up to the
+//   run's first gap: BankMeta::gap), for a PSD.
 //   --gapped allows rates the link cannot stream (RxSettings::allow_gapped), e.g. --rate 0 (80 MS/s).
 //   --sink-stall MS:EVERY_MS: the sink sleeps MS every EVERY_MS (it runs on the libusb event thread, so the
 //   host stops collecting: banks go out late, as on a host that pauses now and then). The summary counts the
@@ -198,11 +199,7 @@ int main(int argc, char **argv) {
     seq_prev = m.seq;
     gap_banks += m.gap;
     gap_events += m.gap > 0;
-    if (stall_ms > 0 && t >= stall_next) {
-      std::this_thread::sleep_for(std::chrono::duration<double>(stall_ms / 1e3));
-      stall_next = clk::now() + std::chrono::duration_cast<clk::duration>(std::chrono::duration<double>(stall_every_ms / 1e3));
-      stalls++;
-    }
+
     stamp_age_max = std::max(stamp_age_max, utc_now() - (m.t_utc + bank_s));
     if (!stamp_utc_first)
       stamp_utc_first = m.t_utc;
@@ -220,6 +217,8 @@ int main(int argc, char **argv) {
       step_last = m.t_utc + bank_s;
     }
     stamp_gen = m.gen;
+    if (dump_gen == m.gen && m.gap) // the run lost banks: the dump (one contiguous stretch) ends before them
+      dump_gen = UINT32_MAX;
     if (!dump.empty() && (dump_gen == 0 || dump_gen == m.gen) && iq.size() + n / 4 <= iq.capacity()) {
       if (dump_gen == 0)
         dump_meta = m;
@@ -238,6 +237,11 @@ int main(int argc, char **argv) {
     sink_ns += ns;
     if (ns > sink_max_ns)
       sink_max_ns = ns;
+    if (stall_ms > 0 && t >= stall_next) { // --sink-stall: after the sink's own time is taken
+      std::this_thread::sleep_for(std::chrono::duration<double>(stall_ms / 1e3));
+      stall_next = clk::now() + std::chrono::duration_cast<clk::duration>(std::chrono::duration<double>(stall_every_ms / 1e3));
+      stalls++;
+    }
   });
   const auto t0 = clk::now();
   bool retuned = false;

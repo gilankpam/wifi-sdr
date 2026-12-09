@@ -266,6 +266,7 @@ void Receiver::start(BankSink sink) {
   {
     std::lock_guard<std::mutex> l(_m);
     _st.running = true;
+    _st.gave_up = RxGaveUp::None; // (a worker that ended itself left its reason)
   }
   _active = true;
   _restart = false;
@@ -278,8 +279,10 @@ void Receiver::stop() {
   if (_worker.joinable())
     _worker.join();
   std::lock_guard<std::mutex> l(_m);
-  if (_st.state != RxState::Lost)
+  if (_st.state != RxState::Lost) {
     _st.state = RxState::Closed;
+    _st.gave_up = RxGaveUp::None; // (Lost keeps AdapterLost: the adapter is still gone)
+  }
 }
 
 void Receiver::set(const RxSettings &s) {
@@ -533,10 +536,12 @@ void Receiver::worker() {
       const uint32_t gap = last_seq < 0 ? 0 : static_cast<uint32_t>(bi.seq - last_seq - 1);
       last_seq = bi.seq;
       meta.t_utc = cclock.stamp(utc_now(), bi.end_us, c.guard_us, gap);
-      if (grid && meta.t_utc >= slot_end) { // captured after the step's slot: not this step's (a late start)
+      if (grid && meta.t_utc >= slot_end) { // captured after the step's slot: not this step's
         step_done = true;
-        std::lock_guard<std::mutex> l(_m);
-        _st.late_steps++;
+        if (run_banks == 0) { // a late start (not banks dropped across the slot's end)
+          std::lock_guard<std::mutex> l(_m);
+          _st.late_steps++;
+        }
         return false;
       }
       seq += gap;

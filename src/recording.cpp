@@ -299,6 +299,7 @@ std::string Recorder::start(const RecOpts &o) {
   _ring.assign(_ring_banks * _bank_bytes, 0); // zeroed up front: push() never page-faults
   _put = _got = _dropped = _samples = _bytes = 0;
   _failed = _quit = _full = false;
+  _gap = false;
   {
     std::lock_guard<std::mutex> l(_m);
     _path = _f.data_path();
@@ -309,11 +310,16 @@ std::string Recorder::start(const RecOpts &o) {
   return _f.data_path();
 }
 
-bool Recorder::push(const uint8_t *bank, size_t bytes) {
+bool Recorder::push(const uint8_t *bank, size_t bytes, uint32_t gap) {
   _pushers.fetch_add(1); // (seq_cst with stop()'s store to _active and load of _pushers: one of them sees the other)
   bool ok = false;
   if (_active.load() && bytes == _bank_bytes) {
     const uint64_t p = _put.load(std::memory_order_relaxed);
+    if (!_full && !_failed && gap) {
+      _full = true; // the stream lost banks before this one: the file ends before them
+      _gap = true;
+      _dropped.fetch_add(gap, std::memory_order_relaxed);
+    }
     if (!_full && !_failed && p - _got.load(std::memory_order_acquire) >= _ring_banks)
       _full = true; // the first lost bank: the file ends before it
     if (!_full && !_failed) {
@@ -362,7 +368,8 @@ bool Recorder::stop(const std::string &extra) {
   std::string x = extra;
   if (_full && !_failed)
     x += std::string(x.empty() ? "" : ",") + "\"note\":" +
-         json_str("ended early: the disk could not keep up; the file ends at the first lost bank");
+         json_str(_gap ? "ended early: the stream lost samples (the host fell behind); the file ends before the gap"
+                       : "ended early: the disk could not keep up; the file ends at the first lost bank");
   const bool ok = _f.close(x);
   if (!ok) {
     std::lock_guard<std::mutex> l(_m);

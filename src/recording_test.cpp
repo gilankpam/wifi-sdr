@@ -168,6 +168,21 @@ void test_recorder(const fs::path &dir) {
             ri.dropped == 40 - accepted && ri.error.empty() &&
             (accepted == 40 || slurp((dir / "full.json").string()).find("first lost bank") != std::string::npos),
         std::to_string(accepted) + " banks in the file");
+  // a gap in the stream (BankMeta::gap): the file ends before it, the gap's banks and every later push counted
+  path = rec.start(opts((dir / "gap").string(), RecFormat::pk48, false));
+  bool before = true;
+  for (size_t b = 0; b < 5; b++) {
+    while (rec.queued() == 8)
+      std::this_thread::yield();
+    before = before && rec.push(bank(b), 8 * kN);
+  }
+  const bool at_gap = rec.push(bank(8), 8 * kN, 3), after = rec.push(bank(9), 8 * kN);
+  rec.stop();
+  ri = rec.info();
+  const std::vector<uint64_t> gw = words_of(path, RecFormat::pk48);
+  check("Recorder: a stream gap ends the file before it",
+        before && !at_gap && !after && gw.size() == 5 * kN && std::equal(gw.begin(), gw.end(), w.begin()) &&
+            ri.dropped == 3 + 2 && slurp((dir / "gap.json").string()).find("before the gap") != std::string::npos);
   // exclusive: a second recording at the same prefix fails with EEXIST and leaves the first intact
   RecOpts o = opts((dir / "async").string(), RecFormat::pk48, false);
   o.exclusive = true;
@@ -260,6 +275,18 @@ void test_capture_clock() {
   }
   check("CaptureClock: a late first bank never makes a stamp go back", !back);
   check("CaptureClock: ... and the stamps catch up", last_err < 1e-6, std::to_string(last_err));
+  CaptureClock skip(bank, false); // banks dropped mid-run (BankMeta::gap): the stamps step over them
+  worst = 0;
+  for (int k = 0, held = 0; k < 2000; k++) {
+    if (k % 300 == 299) { // drop 7 banks here
+      held += 7;
+      k += 7;
+    }
+    const uint64_t gap = held;
+    held = 0;
+    worst = std::max(worst, std::abs(skip.stamp(arrival(t0 + k * bank, lat), end_us, guard, gap) - (t0 + k * bank + lat)));
+  }
+  check("CaptureClock: dropped banks are stepped over", worst < 1e-6, std::to_string(worst));
   CaptureClock gapped(bank, true);
   check("CaptureClock: gapped banks keep their own stamp",
         std::abs(gapped.stamp(arrival(t0, 3e-3), end_us, guard) - (t0 + 3e-3)) < 1e-6 &&

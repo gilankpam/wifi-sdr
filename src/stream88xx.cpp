@@ -348,7 +348,7 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
         if (!c2h || piece) {
           if (piece)
             overrun(framing() + " (a piece of a packet)");
-          if (++strays_here > kMaxStrays)
+          if (_c.drop_late && ++strays_here > kMaxStrays)
             throw std::runtime_error("framing: bank " + std::to_string(seq) + ": more than " +
                                      std::to_string(kMaxStrays) + " strays");
           if (st.strays < 8) {

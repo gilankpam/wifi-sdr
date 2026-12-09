@@ -682,7 +682,8 @@ One unit, desktop, USB 3 and USB 2 alike (`wsdr_probe shipbench`, 200 reps each)
   drops such a bank (`StreamCfg::drop_late`, after fpvDROID / Play RX), and the pieces are skipped like the
   MAC RX strays (half of them already were: their C2H bit reads clear). `BankMeta::gap` says how many banks
   are missing before a bank, `seq` and `t_utc` step over them, `RxStatus::drops` counts them as they happen,
-  and the Soapy module reports `SOAPY_SDR_OVERFLOW`. Probes and recordings keep the old behaviour (off by
+  `Recorder::push(bank, n, gap)` ends a recording before a gap, and the Soapy module reports
+  `SOAPY_SDR_OVERFLOW` when the reader reaches the bank after the gap. Probes and recordings keep the old behaviour (off by
   default in `StreamCfg`).
 - **Measured** (19 stalls of each length on USB 3, 9 on USB 2): main restarted on every stall past the
   posted transfers. With drops: 0 restarts for 23-50 ms stalls at 20 MS/s, 12-30 ms at 40 MS/s and 48-100 ms

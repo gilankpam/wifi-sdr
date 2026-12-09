@@ -237,6 +237,7 @@ rx.start([](const uint8_t *bank, size_t n, const wsdr::BankMeta &m) {
   // Runs on the libusb event thread: copy and return. Unpack (la_i/la_q), DC-remove and
   // shift by m.shift_hz on your own thread; reset DSP state when m.gen changes. m.gap > 0: that
   // many banks are missing just before this one (the host fell behind); m.seq and m.t_utc skip them.
+  // A wsdr::Recorder fed from here: rec.push(bank, n, m.gap) ends the file before a gap.
 });
 rx.set(new_settings);   // applied between stream runs; a same-step retune does not restart
 ```
