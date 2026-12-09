@@ -267,7 +267,7 @@ StreamCfg stream_cfg(const Args &a, const Tuning &t) {
   c.depth = a.depth > 0 ? a.depth : a.rate <= 2 ? 256 : 64;
   c.la.igi = Receiver::igi_for(a.gain, false);
   c.la.no_cca = true;
-  c.la.dfir = t.width >= 40 && Receiver::rate_of(a.rate) >= t.width * 1e6 ? t.width : 0;
+  c.la.dfir = Receiver::dfir_for(t.width, a.rate);
   c.la.dma_type = kDmaBothPaths8822b;
   c.drain_ms = static_cast<unsigned>(a.drain_ms);
   return c;
