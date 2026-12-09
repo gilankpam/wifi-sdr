@@ -736,6 +736,17 @@ One unit, desktop, USB 3 and USB 2 alike (`wsdr_probe shipbench`, 200 reps each)
   leaves 20 us to spare. The Receiver uses 4 us for continuous 40 MS/s on the 8812BU (fpvDROID PR 58: 0.04 %
   on the G7; 2 us broke a run on a Pixel 8 Pro), 20 elsewhere.
 
+### The Receiver in a browser (WebUSB, 8812BU, 2026-12-09, `web/`, `evidence/web/`)
+- The Receiver runs unchanged as WebAssembly. Control transfers go through libusb's Emscripten backend; the
+  stream's bulk-IN reads are posted from JavaScript into a ring in the wasm heap (`src/bulkin_js.h`, after
+  kepyur), with back-pressure: a slot is reused only after the stream released it.
+- Chrome for Testing 158 on Linux, USB 3, the JS reader at depth 512: 40 MS/s 70 of 293k banks dropped in 60 s,
+  20 MS/s and below none, 0 restarts anywhere. At depth 256 (the native default) 40 MS/s dropped 2.2-2.7 %;
+  libusb's own reader 5.9-6.0 % at 256 or 512. A completion reaches the page later than through usbfs, so the
+  web build posts 512 at every rate (8 MiB; 1024 is the kernel's whole usbfs budget and its submits fail).
+- Back-pressure: page pauses up to ~50 ms cost nothing at 40 MS/s (the ring holds them); 100 ms ones dropped
+  ~290 banks each, 0 seq errors, no restart. On USB 2 the link probe picks the same rate as natively.
+
 ### Unknowns (Phase 2 exit list)
 1. Does dbg port 0x8fc = 0 give a live bus on *our* unit? devourer reports dbg_port 0 as dead and uses
    0x880 (`docs/la-capture.md`). Conflicting; test both. **Resolved (8822B):** both are live.

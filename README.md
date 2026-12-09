@@ -90,6 +90,9 @@ TX is out of scope. The chips have no arbitrary-IQ transmit path (see `notes/tx-
   5 GHz frequencies and outputs CS16 or CF32 at native LA rates with no resampling. It exposes two
   channels (paths A and B) on both adapters.
 - **`wsdr_tcp`**: an rtl_tcp server for the 8812BU on USB 2. It resamples to any client rate.
+- **In a browser** ([web/](web/README.md)): the Receiver as WebAssembly over WebUSB, with a test page that
+  streams and shows a spectrum, in Chrome or Edge with nothing installed. 40 MS/s on USB 3 drops 0.02 % of the
+  banks on Linux.
 - **Recorders**: `wsdr_probe stream --out` (8812BU) and `wsdr_cu stream --out` (8812CU) write
   `PREFIX.cs16` (int16 I,Q, 12-bit << 4) plus `PREFIX.json`; `--raw` writes the LA words packed
   losslessly instead (`PREFIX.pk48`, every path, 2.8x smaller on the 8812BU), `--format sigmf` one path
@@ -249,11 +252,13 @@ rx.set(new_settings);   // applied between stream runs; a same-step retune does 
 | `src/` | The host core: `Session` (devourer bring-up), `la88xx` (LA ring), `cpu88xx`/`cpu8822c` (on-chip loaders), `c2h88xx`, `stream88xx`/`stream_cu` (streamers), `receiver`, `usbmode`, `iqdsp`. Also the CLI tools. |
 | `src/fw/` | The on-chip MIPS16e2 programs: marker, C2H bench, LA timing and the streamers, for each chip. |
 | `src/soapy/` | The SoapySDR module. |
+| `web/` | The web build: Emscripten CMake, libusb's WebUSB backend, `wsdr_web.cpp` and the test page (`web/site/`). |
 | `src/mt76sdr/` | MT7612U probe. That chip has no raw-IQ path (`notes/mt7612u-sdr.md`). |
 | `tools/` | Analysis and check scripts, the rtw88 guard, the udev rule, and vendor-firmware extraction and RE helpers. |
 | `notes/` | Design and research notes: wide tap, 8822C custom code, firmware disassembly, TX feasibility, and more. |
 | `evidence/` | Small derived artifacts (JSON, CSV, PNG, logs) behind every claim. Raw captures go to `captures/` (not in git). |
 | `external/devourer` | The pinned devourer submodule. |
+| `external/libusb` | libusb v1.0.29, for the web build only (its Emscripten backend). |
 
 ## Documents
 

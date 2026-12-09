@@ -1,0 +1,84 @@
+# wsdr_web in Chrome for Testing 158 (Playwright, headless), Linux, 8812BU; 2026-12-09
+# USB 3 dongle 40:a5:ef:51:56:61 (bus 8, the other hidden by authorized=0) unless 'USB 2'; 5190 MHz; run.mjs.
+# JS: src/bulkin_js.h reader; libusb: -DWSDR_JS_BULKIN=OFF. dN: open's depth. Last status line of each run:
+
+A-40-60            JS d256 40 MS/s 60 s
+    t=60 banks=287139 msps=39.29 restarts=0 drops=5810 gaps=462 gap_banks=5810 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=102.5   [USB 3, continuous to rate 1]
+B-20-60            JS d256 20 MS/s (opened the USB 2 dongle: gapped)
+    t=60 banks=30017 msps=4.1 restarts=0 drops=0 gaps=0 gap_banks=0 seq_bad=0 gens=1 stalls=0 gapped=1 stamp_err_max_us=0   [USB 2, continuous to rate 5]
+C-40-stall30       JS d256 40 MS/s stall 30:1000
+    t=20 banks=94889 msps=38.72 restarts=0 drops=2596 gaps=164 gap_banks=2596 seq_bad=0 gens=1 stalls=20 gapped=0 stamp_err_max_us=102.5   [USB 3, continuous to rate 1]
+D-40to20           JS d256 40->20 MS/s set()
+    t=20.1 banks=74725 msps=20.01 restarts=0 drops=1057 gaps=81 gap_banks=1057 seq_bad=0 gens=2 stalls=0 gapped=0 stamp_err_max_us=102.5   [USB 3, continuous to rate 1]
+B2-20-60           JS d256 20 MS/s 60 s
+    t=60 banks=146442 msps=20 restarts=0 drops=29 gaps=8 gap_banks=29 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=204.8   [USB 3, continuous to rate 1]
+E-libusb-20        libusb d256 20 MS/s
+    t=20 banks=48597 msps=19.97 restarts=0 drops=145 gaps=34 gap_banks=145 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=50.3   [USB 3, continuous to rate 1 (libusb reader)]
+E2-libusb-40       libusb d256 40 MS/s
+    t=20 banks=91978 msps=37.66 restarts=0 drops=5483 gaps=164 gap_banks=5483 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=102.5   [USB 3, continuous to rate 1 (libusb reader)]
+F1-js-40           JS d256 40 MS/s, round 1
+    t=20 banks=95369 msps=38.96 restarts=0 drops=2127 gaps=161 gap_banks=2127 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=102.5   [USB 3, continuous to rate 1]
+F1-lu-40           libusb d256 40 MS/s, round 1
+    t=20 banks=92035 msps=37.66 restarts=0 drops=5444 gaps=160 gap_banks=5444 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=102.5   [USB 3, continuous to rate 1 (libusb reader)]
+F1-js-20           JS d256 20 MS/s, round 1
+    t=20 banks=48733 msps=19.98 restarts=0 drops=10 gaps=4 gap_banks=10 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=204.8   [USB 3, continuous to rate 1]
+F1-lu-20           libusb d256 20 MS/s, round 1
+    t=20 banks=48515 msps=19.85 restarts=0 drops=219 gaps=43 gap_banks=219 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=204.8   [USB 3, continuous to rate 1 (libusb reader)]
+F2-js-40           JS d256 40 MS/s, round 2
+    t=20 banks=94901 msps=38.96 restarts=0 drops=2599 gaps=161 gap_banks=2599 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=102.5   [USB 3, continuous to rate 1]
+F2-lu-40           libusb d256 40 MS/s, round 2
+    t=20 banks=91924 msps=37.63 restarts=0 drops=5539 gaps=169 gap_banks=5539 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=102.5   [USB 3, continuous to rate 1 (libusb reader)]
+F2-js-20           JS d256 20 MS/s, round 2
+    t=20 banks=48731 msps=20 restarts=0 drops=16 gaps=4 gap_banks=16 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=204.8   [USB 3, continuous to rate 1]
+F2-lu-20           libusb d256 20 MS/s, round 2
+    t=20 banks=48569 msps=19.97 restarts=0 drops=173 gaps=35 gap_banks=173 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=204.8   [USB 3, continuous to rate 1 (libusb reader)]
+G-js-40-d128       JS d128 40
+    t=20 banks=93450 msps=38.17 restarts=0 drops=4050 gaps=213 gap_banks=4050 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=102.5   [USB 3, continuous to rate 1]
+G-js-40-d512       JS d512 40
+    t=20 banks=97490 msps=40 restarts=0 drops=7 gaps=2 gap_banks=7 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=102.5   [USB 3, continuous to rate 1]
+G-js-40-d1024      JS d1024 40 (usbfs budget)
+    t=20 banks=45024 msps=18.1 restarts=224 drops=0 gaps=0 gap_banks=0 seq_bad=0 gens=224 stalls=0 gapped=0 stamp_err_max_us=102.5   [USB 3, continuous to rate 1]
+H1-js-40-d512      JS d512 40 MS/s 60 s
+    t=60 banks=292921 msps=40 restarts=0 drops=22 gaps=4 gap_banks=22 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=102.5   [USB 3, continuous to rate 1]
+H-js-40-d384       JS d384 40
+    t=20 banks=97157 msps=39.93 restarts=0 drops=330 gaps=39 gap_banks=330 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=102.5   [USB 3, continuous to rate 1]
+H-lu-40-d512       libusb d512 40
+    t=20 banks=91986 msps=37.52 restarts=0 drops=5492 gaps=174 gap_banks=5492 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=102.5   [USB 3, continuous to rate 1 (libusb reader)]
+H-js-20-d512       JS d512 20
+    t=20 banks=48736 msps=20 restarts=0 drops=0 gaps=0 gap_banks=0 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=204.8   [USB 3, continuous to rate 1]
+H2-js-40-d512      JS d512 40
+    t=20 banks=97462 msps=39.88 restarts=0 drops=19 gaps=3 gap_banks=19 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=102.5   [USB 3, continuous to rate 1]
+H-js-40-d512-s30   JS d512 40 stall 30:1000
+    t=20 banks=97456 msps=40 restarts=0 drops=21 gaps=3 gap_banks=21 seq_bad=0 gens=1 stalls=20 gapped=0 stamp_err_max_us=102.5   [USB 3, continuous to rate 1]
+I-js-40-s100       JS d512 40 stall 100:1000
+    t=20 banks=91941 msps=37.62 restarts=0 drops=5546 gaps=21 gap_banks=5546 seq_bad=0 gens=1 stalls=19 gapped=0 stamp_err_max_us=102.5   [USB 3, continuous to rate 1]
+I-js-40-s200       JS d512 40 stall 200:2000
+    t=20 banks=87012 msps=33.55 restarts=9 drops=5494 gaps=2 gap_banks=5 seq_bad=0 gens=10 stalls=9 gapped=0 stamp_err_max_us=102.5   [USB 3, continuous to rate 1]
+I-js-5-s200        JS d512 5 MS/s stall 200:2000
+    t=20 banks=12090 msps=4.24 restarts=0 drops=0 gaps=0 gap_banks=0 seq_bad=0 gens=1 stalls=9 gapped=0 stamp_err_max_us=638   [USB 3, continuous to rate 1]
+J-js-40-def        JS default(256) 40 MS/s 60 s [before the web default]
+    t=60 banks=292877 msps=40 restarts=0 drops=70 gaps=12 gap_banks=70 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=102.5   [USB 3, continuous to rate 1]
+J-js-20-def        JS default(256) 20
+    t=20 banks=48740 msps=20 restarts=0 drops=0 gaps=0 gap_banks=0 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=204.8   [USB 3, continuous to rate 1]
+J-js-10-def        JS default(64) 10
+    t=20 banks=24278 msps=9.96 restarts=0 drops=97 gaps=18 gap_banks=97 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=409.6   [USB 3, continuous to rate 1]
+J-js-2.5-def       JS default(64) 2.5
+    t=20 banks=6093 msps=2.5 restarts=0 drops=0 gaps=0 gap_banks=0 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=278.9   [USB 3, continuous to rate 1]
+K-js-10-d512       JS d512 10
+    t=20 banks=24369 msps=10 restarts=0 drops=0 gaps=0 gap_banks=0 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=409.6   [USB 3, continuous to rate 1]
+K-js-10-d256       JS d256 10
+    t=20 banks=24369 msps=10 restarts=0 drops=0 gaps=0 gap_banks=0 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=409.6   [USB 3, continuous to rate 1]
+K-js-5-d512        JS d512 5
+    t=20 banks=12184 msps=5 restarts=0 drops=0 gaps=0 gap_banks=0 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=276.3   [USB 3, continuous to rate 1]
+K-js-5-def         JS default(64) 5
+    t=20 banks=12186 msps=4.99 restarts=0 drops=0 gaps=0 gap_banks=0 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=636.1   [USB 3, continuous to rate 1]
+L-js-10-def        JS web default(512) 10
+    t=20 banks=24368 msps=9.99 restarts=0 drops=0 gaps=0 gap_banks=0 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=409.6   [USB 3, continuous to rate 1]
+L-js-40to20        JS web default 40->20 set()
+    t=20.1 banks=75900 msps=20.01 restarts=0 drops=7 gaps=2 gap_banks=7 seq_bad=0 gens=2 stalls=0 gapped=0 stamp_err_max_us=204.8   [USB 3, continuous to rate 1]
+L-js-20to5         JS web default 20->5 set()
+    t=20.1 banks=32422 msps=5 restarts=0 drops=0 gaps=0 gap_banks=0 seq_bad=0 gens=2 stalls=0 gapped=0 stamp_err_max_us=280.4   [USB 3, continuous to rate 1]
+M-u2-2.5           JS USB 2 2.5 MS/s 30 s
+    t=30 banks=9139 msps=2.5 restarts=0 drops=0 gaps=0 gap_banks=0 seq_bad=0 gens=1 stalls=0 gapped=0 stamp_err_max_us=115.8   [USB 2, continuous to rate 5]
+M-u2-20g           JS USB 2 20 MS/s gapped
+    t=20 banks=9980 msps=4.1 restarts=0 drops=0 gaps=0 gap_banks=0 seq_bad=0 gens=1 stalls=0 gapped=1 stamp_err_max_us=0   [USB 2, continuous to rate 5]

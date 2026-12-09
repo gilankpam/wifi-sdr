@@ -59,8 +59,15 @@ static StreamCfg stream_cfg(const RxSettings &cur, int width, const RxCaps &caps
   StreamCfg c;
   c.clk_shift = Receiver::clk_shift(width);
   c.la.rate_sel = cur.rate_sel - c.clk_shift;
-  // >= 20 MS/s needs ~13 ms of posted URBs; the 8812CU wants ~100 ms (FINDINGS §4)
+  // >= 20 MS/s needs ~13 ms of posted URBs; the 8812CU wants ~100 ms (FINDINGS §4). Over WebUSB (src/bulkin_js.h)
+  // a completion reaches the reader later, through the browser: 512 at every rate there (Chrome on Linux, 40 MS/s:
+  // 256 dropped 2.4 % of the banks, 512 0.01 %; 10 MS/s: 64 dropped 0.4 %, 256 and 512 none). 8 MiB of the kernel's
+  // 16 MiB usbfs budget: one adapter per browser; 1024 is the whole of it, and its submits fail. web/README.md
+#ifdef WSDR_JS_BULKIN
+  c.depth = cur.depth > 0 ? std::min(cur.depth, 1024) : caps.cu ? 256 : 512;
+#else
   c.depth = cur.depth > 0 ? std::min(cur.depth, 1024) : caps.cu || cur.rate_sel <= 2 ? 256 : 64;
+#endif
   c.la.igi = cur.agc ? -1 : Receiver::igi_for(cur.gain_db, caps.cu);
   c.la.no_cca = !cur.agc;
   c.la.dfir = caps.cu ? 0 : Receiver::dfir_for(width, cur.rate_sel, cur.agc); // (8822C: 0, devourer's follows the width)

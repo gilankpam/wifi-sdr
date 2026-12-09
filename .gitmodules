@@ -1,3 +1,6 @@
 [submodule "external/devourer"]
 	path = external/devourer
 	url = https://github.com/snokvist/devourer
+[submodule "external/libusb"]
+	path = external/libusb
+	url = https://github.com/libusb/libusb.git

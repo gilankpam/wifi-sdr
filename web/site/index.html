@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wifi-sdr in the browser</title>
+<style>
+  :root { color-scheme: light dark; --fg: #1d1d1f; --bg: #fafafa; --muted: #6e6e73; --line: #d2d2d7; --accent: #0a66c2; --bad: #c62828; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #f2f2f2; --bg: #161618; --muted: #9a9aa0; --line: #3a3a3e; --accent: #5aa9ff; --bad: #ff6b6b; } }
+  body { font: 14px/1.45 system-ui, sans-serif; color: var(--fg); background: var(--bg); margin: 0 auto; max-width: 980px; padding: 16px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p.lede { color: var(--muted); margin: 0 0 14px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  button, select, input { font: inherit; padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: inherit; }
+  button:not(:disabled) { cursor: pointer; } button:disabled { opacity: .45; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  input[type=number] { width: 9em; }
+  #spec { width: 100%; height: 240px; border: 1px solid var(--line); border-radius: 6px; display: block; }
+  dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px 14px; margin: 12px 0; }
+  dt { color: var(--muted); font-size: 12px; } dd { margin: 0; font-variant-numeric: tabular-nums; }
+  #log { font: 12px/1.4 ui-monospace, monospace; white-space: pre-wrap; max-height: 220px; overflow: auto; border-top: 1px solid var(--line); padding-top: 8px; color: var(--muted); }
+  .bad { color: var(--bad); }
+</style>
+</head>
+<body>
+<h1>wifi-sdr in the browser</h1>
+<p class="lede">An RTL8812BU / 8812CU as an IQ receiver over WebUSB: the same Receiver as the native tools, in WebAssembly.
+Chrome or Edge; on Linux the adapter must not be held by a kernel driver (unbind rtw88 / 88x2bu first).</p>
+<div class="row">
+  <button id="connect" class="primary">Connect adapter…</button>
+  <label>Rate <select id="rate">
+    <option value="1">40 MS/s</option><option value="2" selected>20 MS/s</option><option value="3">10 MS/s</option>
+    <option value="4">5 MS/s</option><option value="5">2.5 MS/s</option></select></label>
+  <label>Centre <input id="freq" type="number" value="5180" step="5"> MHz</label>
+  <button id="open" disabled>Start</button>
+  <button id="close" disabled>Stop</button>
+</div>
+<canvas id="spec"></canvas>
+<dl id="stats"></dl>
+<div id="log"></div>
+<script type="module">
+const $ = (id) => document.getElementById(id);
+const FILTERS = [[0x0bda, 0xb812], [0x0bda, 0xc812], [0x0bda, 0xa81a], [0x2357, 0x0115], [0x2357, 0x012d], [0x2357, 0x0138]]
+  .map(([vendorId, productId]) => ({ vendorId, productId }));
+const SHOW = ['state', 'msps', 'banks', 'restarts', 'drops', 'gaps', 'gap_banks', 'seq_bad', 'stamp_err_max_us', 'gapped', 'gave_up'];
+// what a test reads: window.wsdr.events (every JSON event), window.wsdr.cmd(text)
+const wsdr = (window.wsdr = { events: [], ready: false, cmd: (text) => worker.postMessage({ t: 'cmd', text }) });
+const log = (text, bad) => {
+  const d = document.createElement('div');
+  d.textContent = text;
+  if (bad) d.className = 'bad';
+  $('log').prepend(d);
+};
+if (!navigator.usb) log('This browser has no WebUSB (Chrome or Edge, over https or localhost).', true);
+if (!crossOriginIsolated) log('The page is not cross-origin isolated (COOP/COEP headers): the module cannot start threads.', true);
+
+const worker = new Worker('./worker.js', { type: 'module' });
+const granted = async () => (await navigator.usb.getDevices()).find((d) => FILTERS.some((f) => f.vendorId === d.vendorId && f.productId === d.productId));
+const refresh = async () => { $('open').disabled = !(wsdr.ready && (await granted())); };
+worker.onmessage = ({ data: m }) => {
+  if (m.t === 'ready') { wsdr.ready = true; log('module ready'); refresh(); }
+  else if (m.t === 'fatal') log('fatal: ' + m.msg, true);
+  else if (m.t === 'log') { if (!/^devourer|^\[/.test(m.text)) log(m.text); }
+  else if (m.t === 'ev') onEvent(JSON.parse(m.json));
+};
+function onEvent(e) {
+  if (e.ev !== 'spectrum') wsdr.events.push(e);
+  if (e.ev === 'spectrum') return draw(e);
+  if (e.ev === 'status') {
+    $('stats').innerHTML = SHOW.map((k) => `<div><dt>${k}</dt><dd>${typeof e[k] === 'number' ? +e[k].toFixed(2) : e[k]}</dd></div>`).join('');
+    if (e.error) log(e.error, true);
+    return;
+  }
+  if (e.ev === 'open') { $('close').disabled = false; log(`open: ${e.chip} ${e.mac}, ${e.superspeed ? 'USB 3' : 'USB 2'}, continuous to rate ${e.min_rate_sel}${e.js_bulkin ? '' : ' (libusb reader)'}`); }
+  else if (e.ev === 'error') log('error: ' + e.msg, true);
+  else if (e.ev === 'closed') { $('close').disabled = true; log('stopped'); }
+}
+function draw(e) {
+  const c = $('spec'), dpr = devicePixelRatio || 1;
+  const w = (c.width = c.clientWidth * dpr), h = (c.height = c.clientHeight * dpr);
+  const g = c.getContext('2d'), css = getComputedStyle(document.documentElement);
+  const lo = -10, hi = 70, y = (db) => h - ((Math.min(Math.max(db, lo), hi) - lo) / (hi - lo)) * h;
+  g.strokeStyle = css.getPropertyValue('--line'); g.fillStyle = css.getPropertyValue('--muted'); g.font = `${11 * dpr}px system-ui`;
+  for (let db = 0; db <= hi; db += 20) { g.beginPath(); g.moveTo(0, y(db)); g.lineTo(w, y(db)); g.stroke(); g.fillText(`${db} dB`, 4, y(db) - 3); }
+  const f0 = e.f0 / 1e6, span = (e.df * e.db.length) / 1e6;
+  g.fillText(`${f0.toFixed(1)} MHz`, 4, h - 4);
+  g.textAlign = 'right'; g.fillText(`${(f0 + span).toFixed(1)} MHz`, w - 4, h - 4); g.textAlign = 'left';
+  g.strokeStyle = css.getPropertyValue('--accent'); g.lineWidth = 1.5 * dpr; g.beginPath();
+  e.db.forEach((v, i) => { const x = (i / (e.db.length - 1)) * w; i ? g.lineTo(x, y(v)) : g.moveTo(x, y(v)); });
+  g.stroke();
+}
+$('connect').onclick = async () => {
+  try { await navigator.usb.requestDevice({ filters: FILTERS }); } catch (e) { log(String(e)); }
+  refresh();
+};
+$('open').onclick = () => wsdr.cmd(`open ${$('rate').value} ${Number($('freq').value) * 1e6}`);
+$('close').onclick = () => wsdr.cmd('close');
+$('rate').onchange = $('freq').onchange = () => { if (!$('close').disabled) wsdr.cmd(`set ${$('rate').value} ${Number($('freq').value) * 1e6}`); };
+navigator.usb?.addEventListener('connect', refresh);
+navigator.usb?.addEventListener('disconnect', refresh);
+</script>
+</body>
+</html>
