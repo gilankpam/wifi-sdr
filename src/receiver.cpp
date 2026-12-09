@@ -109,6 +109,7 @@ static double probe_ship_us(Session &s, const RxCaps &caps, RxSettings v, int wi
     v.rate_sel++;
   StreamCfg c = stream_cfg(v, width, caps);
   c.gapped = true;
+  c.guard_us = StreamCfg{}.guard_us; // (a gapped bank's wait, not the continuous one stream_cfg chose)
   uint64_t n = 0;
   std::string why;
   try {
