@@ -55,9 +55,10 @@
 //       Convert between the two raw formats (no adapter); unpack checks every bank. cu: the words are an
 //       RTL8822C's (pk48 layout 1).
 //   LA options (ring/snap/latime/stream/tapscan): --rate N --dbg 0xNNN --dma N --igi N --nocca --dfir 20|40|80
-//       (--dfir: vendor RX DFIR for that width; with --bw 80 --dfir 80 --rate 0 the dma-0 tap is a genuine 80 MS/s,
-//       ~76 MHz band; --bw 40 --dfir 40 --rate 1 gives 40 MS/s / ~40 MHz. Note --channel is the PRIMARY 20 MHz
-//       channel: the centre is ch+2 at --bw 40 and ch+6 at --bw 80.)
+//       (--dfir: vendor RX DFIR for that width; without it devourer's, the set for the channel width since
+//       OpenIPC/devourer#497, BW20 at every width before it. With --bw 80 --dfir 80 --rate 0 the dma-0 tap is
+//       a genuine 80 MS/s, ~76 MHz band; --bw 40 --dfir 40 --rate 1 gives 40 MS/s / ~40 MHz. Note --channel
+//       is the PRIMARY 20 MHz channel: the centre is ch+2 at --bw 40 and ch+6 at --bw 80.)
 //   wsdr_probe dbgscan --pid 0xb812 [--lo 0x0] [--hi 0xfff] [--reads 8]
 //       BB dbg-port survey: for each 0x8fc selector, read the dbg-port value (0xfa0) N times and report
 //       how many distinct values and which bits toggled. 0x8fc/0x198c are restored afterwards.

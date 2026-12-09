@@ -56,9 +56,7 @@ static StreamCfg stream_cfg(const RxSettings &cur, int width, const RxCaps &caps
   c.depth = cur.depth > 0 ? std::min(cur.depth, 1024) : caps.cu || cur.rate_sel <= 2 ? 256 : 64;
   c.la.igi = cur.agc ? -1 : Receiver::igi_for(cur.gain_db, caps.cu);
   c.la.no_cca = !cur.agc;
-  // 8822B: the channel's own set, or the BW20 set where the rate does not carry the width (Receiver::dfir_for).
-  // 8822C: 0, devourer's (per width).
-  c.la.dfir = caps.cu ? 0 : Receiver::dfir_for(width, cur.rate_sel);
+  c.la.dfir = caps.cu ? 0 : Receiver::dfir_for(width, cur.rate_sel); // (8822C: 0, devourer's follows the width)
   if (!caps.cu)
     c.la.dma_type = kDmaBothPaths8822b;
   c.gapped = cur.rate_sel < caps.min_rate_sel;

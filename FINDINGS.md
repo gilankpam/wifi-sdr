@@ -266,11 +266,15 @@ opposite-bank window, not USB average throughput. On-chip packing tops out at 3.
   `notes/wide-tap.md`, `evidence/phase3-widetap-*`.
 - **Since OpenIPC/devourer#497 (2026-10-26) devourer writes the DFIR set for the channel width** (the vendor
   values above), not the BW20 one at every width. The 8812BU's 20 MS/s runs on a 40 MHz channel (the OFDM
-  CCA/AGC freezes the LA at 20 MHz, `RxSettings::wide`) and had left the DFIR to devourer, meaning BW20:
-  from #497 on it was BW40, and ±10..20 MHz folded into the band until the Receiver wrote BW20 itself
-  (`Receiver::dfir_for`, 2026-12-09). Found and measured on air by fpvDROID (Auburn/fpvDROID#60, Pixel 8 Pro):
-  a VTX 12.4 MHz off the centre came through 1-3 dB down, 17 dB down with the BW20 set; the noise where a
-  signal sits fell by ~1.5 dB, to what 40 MS/s shows. Not measured here (no 8812BU at hand).
+  CCA/AGC freezes the LA at 20 MHz, `RxSettings::wide`, #21 of 2026-11-11) and left the DFIR to devourer,
+  meaning BW20; but our devourer pin had #497 since 2026-10-27, so it was BW40 from the start, and ±10..20 MHz
+  folded into the band. The Receiver now writes the DFIR itself at every width (`Receiver::dfir_for`,
+  2026-12-09). Found and measured on air by fpvDROID (Auburn/fpvDROID#60, Pixel 8 Pro, chip AGC off): a VTX
+  12.4 MHz off the centre came through 1-3 dB down, 17 dB down with the BW20 set; the noise where a signal
+  sits fell by ~1.5 dB, to what 40 MS/s shows. Not measured here (no 8812BU at hand). **Open:** #21's "no
+  frozen-sample runs at 40 MHz width" and its 96.6 % locked lines were measured on a devourer pin that already
+  had #497, so with the BW40 DFIR in; with BW20 and the chip AGC on (`RxSettings::agc`, CCA on) it is not
+  measured yet.
 
 ### Continuous streaming over USB2 (Phase 3, 2026-10-25)
 - **Working:** `wsdr_probe stream` + `src/fw/stream8822b.S` stream the LA ring continuously. 60 s at

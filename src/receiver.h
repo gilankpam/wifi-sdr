@@ -46,7 +46,8 @@ struct RxSettings {
                         // BW40 set opens its filter, flat to +-17 MHz, measured). 8812BU at 20 MS/s: also a
                         // 40 MHz channel, with the BW20 DFIR (+-10 MHz; dfir_for): at 20 MHz width the OFDM
                         // CCA/AGC freezes the LA in 120-sample runs (~7000/s with a strong analog FPV signal;
-                        // 0 at 40 MHz width or with CCA off, measured)
+                        // 0 at 40 MHz width or with CCA off, measured; the 40 MHz runs had the BW40 DFIR in:
+                        // FINDINGS §4)
   bool narrow = true;   // 8812BU below 20 MS/s: a 10 MHz channel at 10 MS/s and a 5 MHz one at 5 and 2.5 MS/s
                         // (devourer's narrowband re-clock divides the baseband and the LA clock by 2 / 4: the
                         // width is the anti-alias filter). false: a 20 MHz channel, folded 2 / 4 / 8 times
@@ -260,21 +261,12 @@ public:
   }
   // The band is the whole channel width (8812BU: the vendor BW40/80 RX DFIR) only where the rate carries
   // it; a 40 MHz channel at 20 MS/s gets the BW20 DFIR (+-10 MHz, dfir_for) so nothing aliases into the band.
-  static bool full_width(const RxSettings &s, bool cu) {
-    const int w = width_of(s, cu);
-    return w >= 40 && rate_of(s.rate_sel) >= w * 1e6;
-  }
-  // The 8812BU's RX DFIR (LaRingCfg::dfir) for a channel width at a rate: the channel's own set where the
-  // rate carries the whole width, the BW20 set where it does not (a 40 MHz channel at 20 MS/s), else 0:
-  // devourer's, which matches a 20 / 10 / 5 MHz channel. The BW20 set must be written, not left to devourer:
-  // since OpenIPC/devourer#497 (2026-10-26) devourer writes the set for the channel width, so a 40 MHz
-  // channel came with the BW40 one and its +-10..20 MHz folded into the 20 MS/s band (MEASURED on air by
-  // fpvDROID, Auburn/fpvDROID#60: a VTX 12.4 MHz off the centre 1-3 dB down, 17 dB down with the BW20 set).
-  static int dfir_for(int width, int rate_sel) {
-    if (width < 40)
-      return 0;
-    return rate_of(rate_sel) >= width * 1e6 ? width : 20;
-  }
+  static bool full_width(int width, int rate_sel) { return width >= 40 && rate_of(rate_sel) >= width * 1e6; }
+  static bool full_width(const RxSettings &s, bool cu) { return full_width(width_of(s, cu), s.rate_sel); }
+  // The 8812BU's RX DFIR (LaRingCfg::dfir): the channel's own set where the rate carries the whole width,
+  // else BW20 (the vendor's set for 20 / 10 / 5 MHz too). Always written, never left to devourer, whose
+  // choice has changed under us before (FINDINGS §4, OpenIPC/devourer#497).
+  static int dfir_for(int width, int rate_sel) { return full_width(width, rate_sel) ? width : 20; }
   // The hardware centre channel (the RF's channel; 5 MHz grid) for a requested centre at a width, and
   // the primary 20 MHz channel + devourer ChannelOffset that put the centre there.
   struct Primary {
