@@ -694,7 +694,12 @@ One unit, desktop, USB 3 and USB 2 alike (`wsdr_probe shipbench`, 200 reps each)
 - **The limit is in time, not banks:** after a run's first 4 banks, a drop that would make more than a
   quarter of the banks of the last 0.5 s dropped ends the run (a host that keeps falling behind still
   reaches the Receiver's fault handling). fpvDROID's "more than 4 within 64 banks" is 0.8 ms at 40 MS/s
-  but 13 ms at 2.5 MS/s: it restarted on 55-70 ms stalls there that the stream got through.
+  but 13 ms at 2.5 MS/s: it restarted on 55-70 ms stalls there that the stream got through. The quarter of
+  0.5 s is ~125 ms of samples, about a restart's own hole: at 40 MS/s the link has ~20 % headroom, so the chip
+  clears a backlog at a fifth of real time and a long pause costs more in drops than a restart would.
+- **wsdr-studio** (its main, built on this branch): its e2e test passes; with its whole process frozen 15 ms ten
+  times at 40 MS/s it restarted 0 times (10 on its current wifi-sdr pin), and a recording across a freeze ends
+  before the gap through studio's own `seq` check, the file intact.
 
 ### Unknowns (Phase 2 exit list)
 1. Does dbg port 0x8fc = 0 give a live bus on *our* unit? devourer reports dbg_port 0 as dead and uses

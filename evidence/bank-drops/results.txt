@@ -40,3 +40,16 @@ u3-r1-s12   "restarts":9,"drops":468,"gap_banks":355 "stalls":19 "last_fault":"s
 u3-r1-s15   "restarts":16,"drops":960,"gap_banks":307 "stalls":19 "last_fault":"stream fault (restarting): framing: bank 4185 part 0 len 116 desc df.df.00.07.80.00.00.00. 
 u3-r1-s20   "restarts":19,"drops":788,"gap_banks":0 "stalls":19 "last_fault":"stream fault (restarting): framing: bank 4193 part 0 len 122 desc f0.0f.01.f1.5f.01.00.00. 
 (w48..w300: the time window but no piece skipping: the restarts left were all framing pieces, len 24..16384)
+
+## wsdr-studio on this branch (studio origin/main 3e209d4, external/wifi-sdr = this branch; 8812BU USB 3, 40 MS/s)
+- builds with no new warnings; build/test_core: all tests passed.
+- tests/e2e.mjs --record against wsdr-studiod (server mode, adapter open in view A): e2e passed (SigMF and pk48
+  recordings complete, sizes right).
+- Host pauses: the whole wsdr-studiod process frozen (SIGSTOP / SIGCONT) 10 times, 1.5 s apart, headless 30 s:
+    freeze 15 ms: this branch 0 restarts, 144915 banks; studio's pin (wifi-sdr 63bafc6) 10 restarts, 138754 banks
+    freeze 30 ms: this branch 2 restarts (the time window: more than a quarter of 0.5 s dropped; at 40 MS/s the
+                  backlog drains with ~20 % link headroom, so a pause costs ~5x its overrun); pin 10 restarts
+- A recording across a 15 ms freeze: the stream kept going (0 restarts) and studio ended the file before the gap
+  with its own check (BankMeta::seq not consecutive): "samples were lost (the computer could not keep up); the
+  file ends before the gap". The file (pk48, 1.51 s) unpacks with every bank checked: 7381 banks = its 60465152
+  samples.
