@@ -271,10 +271,19 @@ opposite-bank window, not USB average throughput. On-chip packing tops out at 3.
   folded into the band. The Receiver now writes the DFIR itself at every width (`Receiver::dfir_for`,
   2026-12-09). Found and measured on air by fpvDROID (Auburn/fpvDROID#60, Pixel 8 Pro, chip AGC off): a VTX
   12.4 MHz off the centre came through 1-3 dB down, 17 dB down with the BW20 set; the noise where a signal
-  sits fell by ~1.5 dB, to what 40 MS/s shows. Not measured here (no 8812BU at hand). **Open:** #21's "no
-  frozen-sample runs at 40 MHz width" and its 96.6 % locked lines were measured on a devourer pin that already
-  had #497, so with the BW40 DFIR in; with BW20 and the chip AGC on (`RxSettings::agc`, CCA on) it is not
-  measured yet.
+  sits fell by ~1.5 dB, to what 40 MS/s shows.
+- **Measured here (2026-12-09, cabled bench, 8812BU RX on USB 2 gapped 20 MS/s, 8812BU TX 50 dB away;
+  `evidence/rate20-dfir/`):** a CW tone 15 MHz off the centre folds in 27.5 dB lower with BW20 than with BW40
+  (25.6 dB on the other side); with no signal the floor at -6..-3 MHz is ~1 dB lower and the image of
+  whatever sits at ±10..20 MHz is gone. **But the BW20 set brings back the frozen-sample runs at 40 MHz width
+  with the chip AGC on** (CCA on): a cabled OFDM signal (`wsdr_txprobe cont`) froze the LA in 121-sample runs
+  3.7 times per 8192-sample bank (~9000/s), against 0 with BW40 and 0.3 per bank at 20 MHz width; a CW tone
+  barely triggers it (2 runs). #21's "none at 40 MHz width" came from the BW40 DFIR, not the width. The bit
+  that does it is 0xc20/0xe20[31]: BW20's 0x948/0x94c taps with it clear neither filter nor freeze; BW40's
+  taps with it set filter (image as BW20) and freeze (10.6 per bank). So the filter and the freeze can't be
+  had apart: `dfir_for` writes BW20 only at fixed gain (the Receiver's default); with the chip AGC the 40 MHz
+  channel keeps the BW40 set and ±10..20 MHz folds, as before. Verified: 0 frozen runs with AGC, image as BW20
+  at fixed gain.
 
 ### Continuous streaming over USB2 (Phase 3, 2026-10-25)
 - **Working:** `wsdr_probe stream` + `src/fw/stream8822b.S` stream the LA ring continuously. 60 s at

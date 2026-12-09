@@ -1,0 +1,45 @@
+# PR 39 / PR 40 bench results, 2026-12-09 (8812BU RX bus 1 USB 2 gapped 20 MS/s; 8812BU TX bus 7 cabled, 50 dB)
+
+## CW image (cw.py): tone on ch36 = 5180 MHz
+base-cw15.cs16   image at +4.9390 MHz; banks on 1636/4518; image on 133.9 off 64.1 dB; image-over-floor(on) 89.9 dB; rms on 986 off 19
+pr39-cw15.cs16   image at +4.9390 MHz; banks on 1479/4437; image on 106.4 off 62.1 dB; image-over-floor(on) 64.5 dB; rms on 51 off 18
+base-cw15p.cs16  image at -5.0610 MHz; banks on 1606/4516; image on 133.9 off 63.5 dB; image-over-floor(on) 79.7 dB; rms on 991 off 19
+pr39-cw15p.cs16  image at -5.0610 MHz; banks on 1486/4452; image on 108.3 off 61.5 dB; image-over-floor(on) 62.9 dB; rms on 63 off 18
+mix-taps20-cw15.cs16 image at +4.9414 MHz; banks on 1543/4518; image on 135.5 off 80.4 dB; image-over-floor(on) 90.2 dB; rms on 1185 off 20
+mix-n20only-cw15.cs16 image at +4.7021 MHz; banks on 1416/4435; image on 107.0 off 61.3 dB; image-over-floor(on) 65.7 dB; rms on 59 off 18
+fix-cw15.cs16    image at +4.9414 MHz; banks on 1465/4436; image on 106.4 off 62.1 dB; image-over-floor(on) 64.6 dB; rms on 52 off 18
+
+## Frozen runs (frozen.py), chip AGC on (--agc), RX 5185 MHz, TX ch36 cont (OFDM) or cw
+w20-agc-cont.cs16    on  banks  1582: runs>=16    499  >=64    490  >=100    482  max 121  per-bank(>=64) 0.310  rms 1139
+w20-agc-cont.cs16    off banks  3026: runs>=16      2  >=64      2  >=100      2  max 121  per-bank(>=64) 0.001  rms 15
+base-agc-cont.cs16   on  banks  1584: runs>=16      0  >=64      0  >=100      0  max 4  per-bank(>=64) 0.000  rms 875
+base-agc-cont.cs16   off banks  3028: runs>=16      0  >=64      0  >=100      0  max 5  per-bank(>=64) 0.000  rms 15
+pr39-agc-cont.cs16   on  banks  1570: runs>=16   5943  >=64   5880  >=100   5842  max 121  per-bank(>=64) 3.745  rms 279
+pr39-agc-cont.cs16   off banks  3032: runs>=16      1  >=64      1  >=100      0  max 81  per-bank(>=64) 0.000  rms 15
+base-agc-cw.cs16     on  banks  1580: runs>=16      0  >=64      0  >=100      0  max 3  per-bank(>=64) 0.000  rms 1318
+base-agc-cw.cs16     off banks  3029: runs>=16      0  >=64      0  >=100      0  max 5  per-bank(>=64) 0.000  rms 15
+pr39-agc-cw.cs16     on  banks  1572: runs>=16      2  >=64      2  >=100      2  max 121  per-bank(>=64) 0.001  rms 1220
+pr39-agc-cw.cs16     off banks  3036: runs>=16      0  >=64      0  >=100      0  max 5  per-bank(>=64) 0.000  rms 14
+mix-taps20-agc-cont.cs16 on  banks  1573: runs>=16      0  >=64      0  >=100      0  max 4  per-bank(>=64) 0.000  rms 862
+mix-taps20-agc-cont.cs16 off banks  3036: runs>=16      0  >=64      0  >=100      0  max 4  per-bank(>=64) 0.000  rms 15
+mix-n20only-agc-cont.cs16 on  banks  1553: runs>=16  16716  >=64  16510  >=100  16372  max 122  per-bank(>=64) 10.631  rms 486
+mix-n20only-agc-cont.cs16 off banks  3042: runs>=16      0  >=64      0  >=100      0  max 5  per-bank(>=64) 0.000  rms 15
+fix-agc-cont.cs16    on  banks  1572: runs>=16      0  >=64      0  >=100      0  max 4  per-bank(>=64) 0.000  rms 770
+fix-agc-cont.cs16    off banks  3037: runs>=16      0  >=64      0  >=100      0  max 4  per-bank(>=64) 0.000  rms 14
+
+## PR 40: control transfers, main vs la-configure-reads (ctlog.c LD_PRELOAD, ctdiff.py), rxtest --rate 2 --gapped --seconds 2
+  8294 ct-base.log
+  8256 ct-pr40.log
+ 16550 total
+write lines differing: 14
+(the 14 = the duplicate MAC RX block's 7 writes, deleted at each of the 2 stream starts (link probe + stream);
+ no write changed address, value or order. Reads removed: 22 at the first start, 18 at the second (no DFIR
+ written there); the rest is 0x07c0 status polling, which varies with timing.)
+
+## Run names
+base = main 554f6dd; pr39 = rate20-bw20-dfir 2383bf2; w20 = pr39 with RxSettings::wide = false (20 MHz channel,
+the positive control for frozen runs); mix-taps20 = BW20 0x948/0x94c taps with 0xc20/0xe20[31] = 0;
+mix-n20only = BW40 taps with 0xc20/0xe20[31] = 1 (scratch builds, not committed); fix = pr39 + dfir_for(agc).
+cw15: RX 5195 MHz, tone at -15 MHz (image +5); cw15p: RX 5225, tone ch48 = +15 MHz (image -5).
+Fixed gain (Receiver default, CCA off) unless --agc. TX: wsdr_txprobe --gain 0, 3 s; reset after each run.
+Captures (cs16, path A) not kept in the repo.
