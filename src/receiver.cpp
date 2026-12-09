@@ -137,15 +137,28 @@ int Receiver::igi_for(double db, bool cu) {
   return std::clamp(0x50 - static_cast<int>(std::lround(db / gain_step(cu))), 0x1C, 0x50);
 }
 
+const char *rx_gave_up_name(RxGaveUp g) {
+  switch (g) {
+  case RxGaveUp::None: return "none";
+  case RxGaveUp::AdapterLost: return "adapter_lost";
+  case RxGaveUp::StreamFailing: return "stream_failing";
+  case RxGaveUp::RetuneFailing: return "retune_failing";
+  case RxGaveUp::ReopenFailed: return "reopen_failed";
+  }
+  return "?";
+}
+
 Receiver::Receiver(Logger_t log) : _log(std::move(log)) {}
 
 Receiver::~Receiver() { close(); }
 
-void Receiver::set_state(RxState s, const std::string &err) {
+void Receiver::set_state(RxState s, const std::string &err, RxGaveUp g) {
   std::lock_guard<std::mutex> l(_m);
   _st.state = s;
   if (!err.empty())
     _st.error = err;
+  if (g != RxGaveUp::None)
+    _st.gave_up = g;
 }
 
 void Receiver::open(uint16_t pid, const RxSettings &initial, int bus, const std::string &port, int sys_fd) {
@@ -443,11 +456,12 @@ void Receiver::worker() {
     } catch (const std::exception &e) {
       _hw_channel = 0; // devourer may have half-programmed the new channel: tune again next time
       if (!_s->reg().alive()) {
-        set_state(RxState::Lost, std::string("adapter lost during retune: ") + e.what());
+        set_state(RxState::Lost, std::string("adapter lost during retune: ") + e.what(), RxGaveUp::AdapterLost);
         break;
       }
       if (++consecutive_faults >= 5) { // a retune that never succeeds is fatal, like a stream that never runs
-        set_state(RxState::Error, std::string("retune to channel ") + std::to_string(ch) + " keeps failing: " + e.what());
+        set_state(RxState::Error, std::string("retune to channel ") + std::to_string(ch) + " keeps failing: " + e.what(),
+                  RxGaveUp::RetuneFailing);
         break;
       }
       set_state(RxState::Error, std::string("retune to channel ") + std::to_string(ch) + " failed: " + e.what());
@@ -470,6 +484,11 @@ void Receiver::worker() {
     if (step >= 0 && warm) // a sweep step's restart after a clean one (8822B; StreamCfg::drain_ms)
       c.drain_ms = 2;
     c.live_igi = live_gain(cur, step >= 0) ? &_live_igi : nullptr;
+    c.drop_late = true; // a bank the host collected too late is dropped, not a restart (BankMeta::gap)
+    c.on_drop = [&](uint32_t, const std::string &) {
+      std::lock_guard<std::mutex> l(_m);
+      _st.drops++;
+    };
     BankMeta meta;
     meta.gen = gen;
     meta.cfg = cfg;
@@ -500,6 +519,7 @@ void Receiver::worker() {
     const double dwell_banks = std::ceil(dwell_s / bank_s);
     CaptureClock cclock(bank_s, c.gapped);
     uint64_t run_banks = 0;
+    int64_t last_seq = -1; // the run's last delivered bank (BankInfo::seq), -1: none yet
     clk::time_point run_t0{};
     bool step_done = false;
     const auto on_bank = [&](const uint8_t *bank, const BankInfo &bi) {
@@ -509,14 +529,19 @@ void Receiver::worker() {
         std::lock_guard<std::mutex> l(_m);
         _st.error.clear();
       }
-      meta.t_utc = cclock.stamp(utc_now(), bi.end_us, c.guard_us);
+      // banks dropped just before this one (none counted before the run's first: a new gen anyway)
+      const uint32_t gap = last_seq < 0 ? 0 : static_cast<uint32_t>(bi.seq - last_seq - 1);
+      last_seq = bi.seq;
+      meta.t_utc = cclock.stamp(utc_now(), bi.end_us, c.guard_us, gap);
       if (grid && meta.t_utc >= slot_end) { // captured after the step's slot: not this step's (a late start)
         step_done = true;
         std::lock_guard<std::mutex> l(_m);
         _st.late_steps++;
         return false;
       }
+      seq += gap;
       meta.seq = seq++;
+      meta.gap = gap;
       meta.gain_db = bi.igi < 0 ? -1 : gain_of(bi.igi, _caps.cu);
       {
         std::lock_guard<std::mutex> l(_m);
@@ -567,18 +592,22 @@ void Receiver::worker() {
     // The count and the reason change together: a status() read between them would show a new
     // restart with the old (or no) text, and the reason is the only record of why.
     RxState next = RxState::Starting;
+    RxGaveUp gave_up = RxGaveUp::None;
     std::string why = "stream fault (restarting): " + ss.error;
     if (!_s->reg().alive()) {
       next = RxState::Lost;
+      gave_up = RxGaveUp::AdapterLost;
       why = "adapter lost: " + ss.error;
     } else if (++consecutive_faults >= 5) {
       next = RxState::Error;
+      gave_up = RxGaveUp::StreamFailing;
       why = "stream keeps failing: " + ss.error;
     }
     {
       std::lock_guard<std::mutex> l(_m);
       _st.restarts++;
       _st.state = next;
+      _st.gave_up = gave_up;
       _st.error = why;
       _st.last_fault = why;
     }
@@ -599,11 +628,12 @@ void Receiver::worker() {
         std::lock_guard<std::mutex> l(_m);
         _st.reopens++;
       } catch (const OpenError &e) {
-        set_state(e.kind == OpenError::NotFound ? RxState::Lost : RxState::Error,
-                  std::string("re-open after stream faults failed: ") + e.what());
+        const bool lost = e.kind == OpenError::NotFound;
+        set_state(lost ? RxState::Lost : RxState::Error, std::string("re-open after stream faults failed: ") + e.what(),
+                  lost ? RxGaveUp::AdapterLost : RxGaveUp::ReopenFailed);
         break;
       } catch (const std::exception &e) {
-        set_state(RxState::Error, std::string("re-open after stream faults failed: ") + e.what());
+        set_state(RxState::Error, std::string("re-open after stream faults failed: ") + e.what(), RxGaveUp::ReopenFailed);
         break;
       }
       continue;

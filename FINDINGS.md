@@ -670,6 +670,32 @@ One unit, desktop, USB 3 and USB 2 alike (`wsdr_probe shipbench`, 200 reps each)
   (a 40 MS/s bank has ~3 us to spare). Another adapter streaming on the same USB 2 bus or hub during the
   probe slows both; `Receiver::limit_continuous()` caps the rate without measuring around that.
 
+### A late bank is dropped, not a restart (8822B, 2026-12-09, `evidence/bank-drops/`)
+- **What happens when the host stops collecting** (`wsdr_rxtest --sink-stall`: the sink sleeps on the libusb
+  event thread). The posted transfers carry the stream for as long as they hold (USB 2 at 2.5 MS/s, 64 posted:
+  ~42 ms; USB 3, 256 posted: ~21 ms at 20 MS/s, ~10.5 ms at 40). Past that the chip falls behind, and the
+  banks it ships then are overrun: a trailer that ends after the ADC was back in the bank ("deadline"), a data
+  part whose descriptor the ADC overwrote, the trailer a part early, and pieces of packets cut short or run
+  into the next (~130 bytes, 24, 4117, 12306, 16384). Each of these ended the run, and the Receiver restarted
+  it (100 ms between starts, plus the start).
+- **The stream is still in step after them:** the trailer still carries its bank's seq. So the Receiver now
+  drops such a bank (`StreamCfg::drop_late`, after fpvDROID / Play RX), and the pieces are skipped like the
+  MAC RX strays (half of them already were: their C2H bit reads clear). `BankMeta::gap` says how many banks
+  are missing before a bank, `seq` and `t_utc` step over them, `RxStatus::drops` counts them as they happen,
+  and the Soapy module reports `SOAPY_SDR_OVERFLOW`. Probes and recordings keep the old behaviour (off by
+  default in `StreamCfg`).
+- **Measured** (19 stalls of each length on USB 3, 9 on USB 2): main restarted on every stall past the
+  posted transfers. With drops: 0 restarts for 23-50 ms stalls at 20 MS/s, 12-30 ms at 40 MS/s and 48-100 ms
+  at 2.5 MS/s; every gap reported exactly (`seq` and `t_utc` agree with it), and 0 drops in 60 s at 40 MS/s
+  without stalls. A restart's hole is ~130 ms; a dropped stretch lasts longer than the pause that caused it
+  (a 30 ms pause at 40 MS/s: ~87 ms of banks dropped), as the chip stays late for a while after the host is
+  back (fpvDROID's on-chip "skip a bank it is too late for" is the fix for that; it changes the program and
+  the trailer, which #34 also changes).
+- **The limit is in time, not banks:** after a run's first 4 banks, a drop that would make more than a
+  quarter of the banks of the last 0.5 s dropped ends the run (a host that keeps falling behind still
+  reaches the Receiver's fault handling). fpvDROID's "more than 4 within 64 banks" is 0.8 ms at 40 MS/s
+  but 13 ms at 2.5 MS/s: it restarted on 55-70 ms stalls there that the stream got through.
+
 ### Unknowns (Phase 2 exit list)
 1. Does dbg port 0x8fc = 0 give a live bus on *our* unit? devourer reports dbg_port 0 as dead and uses
    0x880 (`docs/la-capture.md`). Conflicting; test both. **Resolved (8822B):** both are live.

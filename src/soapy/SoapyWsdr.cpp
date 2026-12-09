@@ -74,7 +74,8 @@ constexpr double kAnalogBw = 18.4e6; // measured -3 dB width of the LA tap (+-9.
 
 // The Receiver's banks, raw, from its stream thread to readStream: the sink only copies (receiver.h).
 // Single producer / single consumer over fixed 64 KiB slots; a slot is filled or read outside the lock.
-// A full ring drops the incoming bank and reports an overflow once to the reader.
+// A full ring drops the incoming bank and reports an overflow once to the reader; so does a bank after
+// banks the stream dropped (BankMeta::gap).
 class BankRing {
 public:
   static constexpr size_t kBytes = Stream8822b::kBankBytes;
@@ -95,6 +96,8 @@ public:
         _ovf = true;
         return;
       }
+      if (m.gap) // the stream dropped banks before this one: samples are missing, as with a full ring
+        _ovf = true;
       i = _head;
     }
     std::memcpy(&_buf[i * kBytes], bank, std::min(bytes, kBytes));

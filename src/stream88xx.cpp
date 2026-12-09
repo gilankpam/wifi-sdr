@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -272,6 +273,22 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
     start();
 
     const double budget5 = static_cast<double>(period5) - guard5;
+    // StreamCfg::drop_late: whether bank seq may be dropped. After the first banks, not when more than a
+    // kDropShare-th of the banks of the last kDropWindowS (64 banks at least) would then be dropped.
+    const uint32_t window = std::max<uint32_t>(64, static_cast<uint32_t>(kDropWindowS * 1e6 / period_us()));
+    std::deque<uint32_t> recent; // the banks dropped within the window
+    const auto may_drop = [&](uint32_t seq) {
+      if (!_c.drop_late)
+        return false;
+      if (seq < kStartGraceBanks)
+        return true;
+      while (!recent.empty() && seq - recent.front() >= window)
+        recent.pop_front();
+      if ((recent.size() + 1) * kDropShare > window)
+        return false;
+      recent.push_back(seq);
+      return true;
+    };
     for (uint32_t seq = 0;; seq++) {
       if (stop && *stop)
         break;
@@ -281,6 +298,16 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
       bi.seq = seq;
       bi.bank = b;
       bool stopped = false;
+      std::string drop_why; // set: this bank is dropped once its packets are in (StreamCfg::drop_late)
+      unsigned strays_here = 0;
+      // A fault the stream stays in step after: the bank is dropped if it may be, else the run ends with it.
+      const auto overrun = [&](const std::string &why) {
+        if (!drop_why.empty())
+          return;
+        if (!may_drop(seq))
+          throw std::runtime_error(why);
+        drop_why = why;
+      };
       while (part < 5) {
         InOrderReader::Done d;
         const bool first = seq == 0 && part == 0;
@@ -306,8 +333,24 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
           mark(&Marks::first_pkt);
         if (d.status != LIBUSB_TRANSFER_COMPLETED)
           throw std::runtime_error("bulk-IN status " + std::to_string(d.status));
+        const auto framing = [&] {
+          return "framing: bank " + std::to_string(seq) + " part " + std::to_string(part) + " len " +
+                 std::to_string(d.len) + " desc " + hex12(d.data);
+        };
         const bool c2h = d.len >= 24 && (d.data[11] & 0x10);
-        if (!c2h) {
+        // With drop_late, a transfer of no length the stream sends is a piece of a packet that an overrun cut
+        // or ran into the next (MEASURED, a sink stalled past the posted transfers: ~130-byte pieces, and
+        // 16384-byte transfers). Skipped like a stray (half of such pieces already were: their bit 4 of byte 11
+        // is clear), its bank comes a part short and is dropped; the trailer's seq still says whether the
+        // stream is in step.
+        const bool piece = c2h && _c.drop_late && static_cast<size_t>(d.len) != 24 + kChunk &&
+                           static_cast<size_t>(d.len) != 24 + kTrailerPayload;
+        if (!c2h || piece) {
+          if (piece)
+            overrun(framing() + " (a piece of a packet)");
+          if (++strays_here > kMaxStrays)
+            throw std::runtime_error("framing: bank " + std::to_string(seq) + ": more than " +
+                                     std::to_string(kMaxStrays) + " strays");
           if (st.strays < 8) {
             std::fprintf(stderr, "stream: stray bank %u part %d len %d:", seq, part, d.len);
             for (int i = 0; i < std::min(d.len, 24); i++)
@@ -318,12 +361,24 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
           rd.release();
           continue;
         }
-        const bool trailer = part == 4;
+        bool trailer = part == 4;
+        // The trailer a part early: an overrun made the chip end the bank short (the trailer still says
+        // which bank it ends). The bank is incomplete.
+        if (!trailer && static_cast<size_t>(d.len) == 24 + kTrailerPayload && std::memcmp(d.data, trl_desc, 12) == 0) {
+          overrun(framing() + " (the trailer after " + std::to_string(part) + " of 4 data parts)");
+          trailer = true;
+        }
         const uint8_t *want = trailer ? trl_desc : data_desc;
         const size_t want_len = 24 + (trailer ? kTrailerPayload : kChunk);
-        if (static_cast<size_t>(d.len) != want_len || std::memcmp(d.data, want, 12) != 0)
-          throw std::runtime_error("framing: bank " + std::to_string(seq) + " part " + std::to_string(part) +
-                                   " len " + std::to_string(d.len) + " desc " + hex12(d.data));
+        if (static_cast<size_t>(d.len) != want_len)
+          throw std::runtime_error(framing());
+        if (std::memcmp(d.data, want, 12) != 0) {
+          // A data part of the right length whose descriptor the ADC overwrote before it went out (an
+          // overrun). The trailer's descriptor is not in the ring: a wrong one means the stream is out of step.
+          if (trailer)
+            throw std::runtime_error(framing());
+          overrun(framing());
+        }
         if (!trailer) {
           std::memcpy(bank.data() + chunk_off(part), d.data + 24, kChunk);
         } else {
@@ -336,14 +391,22 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
           bi.ship_us = static_cast<int32_t>(stamp[3] - stamp[2]) / 5.0;
           bi.end_us = static_cast<int32_t>(stamp[3] - stamp[1]) / 5.0;
           if (!_c.gapped && bi.end_us * 5 > budget5) // gapped: the LA is stopped while a bank ships
-            throw std::runtime_error("deadline: bank " + std::to_string(seq) + " ended " +
-                                     std::to_string(bi.end_us) + " us after due");
+            overrun("deadline: bank " + std::to_string(seq) + " ended " + std::to_string(bi.end_us) + " us after due");
         }
         rd.release();
-        part++;
+        part = trailer ? 5 : part + 1;
       }
       if (stopped)
         break;
+      if (!drop_why.empty()) {
+        seen[b] = true; // (the CPU shipped it: its descriptors and sentinel are in the ring as for any bank)
+        st.drops++;
+        if (st.drops <= 4 || st.drops % 100 == 0)
+          std::fprintf(stderr, "stream: bank %u dropped (%u this run): %s\n", seq, st.drops, drop_why.c_str());
+        if (_c.on_drop)
+          _c.on_drop(seq, drop_why);
+        continue;
+      }
       // CPU-written windows: descriptors ([104,128) and the 24 bytes before chunks 1..3) and the
       // sentinel in the last sample. In live data the ADC must have overwritten all of them.
       uint8_t *tail = bank.data() + kBankBytes - 8;

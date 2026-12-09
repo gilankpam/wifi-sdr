@@ -396,3 +396,12 @@ Evidence: `evidence/phase0/doctor-8812bu-ch{6,1}.{jsonl,stderr}`, `evidence/phas
 - #40: a libusb control-transfer log (LD_PRELOAD) of main vs the branch: every write identical (address,
   value, order) except the duplicate MAC RX block; 22 transfers fewer at the first stream start, 18 at the
   second (no DFIR written).
+
+## 2026-12-09 — late banks dropped instead of restarts (#41, from fpvDROID / Play RX)
+- `wsdr_rxtest --sink-stall` makes the host stop collecting on purpose. Past the posted transfers every stall
+  restarted the stream. The Receiver now drops overrun banks (`StreamCfg::drop_late`, `BankMeta::gap`,
+  `RxStatus::drops`) and skips the packet pieces an overrun leaves; `RxStatus::gave_up` names why it stopped.
+- fpvDROID's burst rule (4 drops in 64 banks) restarted on 55-70 ms stalls at 2.5 MS/s that the stream got
+  through: the limit is now a quarter of the last 0.5 s. Without skipping the pieces, 40 MS/s still restarted
+  on most stalls (framing, len 24..16384). Final: 0 restarts for stalls up to ~2.5x the posted transfers'
+  time on USB 3 and 100 ms on USB 2; gaps exact. FINDINGS "A late bank is dropped", `evidence/bank-drops/`.

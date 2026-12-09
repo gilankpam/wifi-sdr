@@ -78,9 +78,20 @@ struct RxCaps {
 
 enum class RxState { Closed, Opening, Starting, Streaming, Lost, Error };
 const char *rx_state_name(RxState s);
+// Why the Receiver stopped for good (RxStatus::gave_up; None while it keeps trying):
+//   AdapterLost    the adapter went away (unplugged, or it stopped answering): open it again once it is back
+//   StreamFailing  five stream runs in a row failed (with the in-place re-opens between them)
+//   RetuneFailing  five retunes in a row failed
+//   ReopenFailed   an in-place re-open after stream faults failed
+enum class RxGaveUp { None, AdapterLost, StreamFailing, RetuneFailing, ReopenFailed };
+const char *rx_gave_up_name(RxGaveUp g);
 
 struct BankMeta {
-  uint64_t seq = 0;      // banks delivered since start()
+  uint64_t seq = 0;      // the bank's number since start(): steps over the banks of gap (a restart's own hole is
+                         // not counted: see gen)
+  uint32_t gap = 0;      // banks the stream dropped just before this one in the same run (collected too late by the
+                         // host: StreamCfg::drop_late): gap * 8192 samples are missing here, and seq and t_utc
+                         // step over them. Keep DSP state or not as for a short glitch; a recording has a hole.
   uint32_t gen = 0;      // stream run (changes on every restart: reset DSP state when it does)
   uint32_t cfg = 0;      // settings generation (changes only when the caller changed settings)
   double fs = 0;         // sample rate
@@ -118,10 +129,13 @@ class CaptureClock {
 public:
   CaptureClock(double bank_s, bool gapped) : _bank_s(bank_s), _gapped(gapped) {}
   // The next bank's capture time; arrival: utc_now() when it was read. end_us outside [0, 1 s]: untrusted, 0.
-  double stamp(double arrival, double end_us, double guard_us) {
+  // skipped: banks of the run dropped just before this one (BankMeta::gap), not delivered.
+  double stamp(double arrival, double end_us, double guard_us, uint64_t skipped = 0) {
     const double raw = arrival - ((end_us >= 0 && end_us <= 1e6 ? end_us : 0) + std::max(guard_us, 0.0)) * 1e-6 - _bank_s;
     if (_gapped)
       return raw;
+    if (_k > 0)
+      _k += skipped;
     if (_k == 0)
       _base = raw; // (the anchor is kept relative to it: a 100 ppm rise of a bank is ~20 ns, below what a
                    // double holds at 1.7e9 s)
@@ -177,6 +191,8 @@ struct RxStatus {
   // grid sweep steps whose first bank came after their slot had ended (restart slower than the slot's
   // listening time): dropped, the next slot taken; a count that keeps rising means a period too short
   uint64_t late_steps = 0;
+  uint64_t drops = 0;    // banks dropped within runs instead of a restart (BankMeta::gap), as they happen
+  RxGaveUp gave_up = RxGaveUp::None; // why the worker ended for good (with state Lost / Error), else None
   int step = -1;         // sweep step of the current run (-1: not sweeping)
   uint32_t pass = 0;     // its sweep pass
 };
@@ -289,7 +305,7 @@ public:
 
 private:
   void worker();
-  void set_state(RxState s, const std::string &err = {});
+  void set_state(RxState s, const std::string &err = {}, RxGaveUp g = RxGaveUp::None);
   void reopen(); // worker thread only: a full re-open of the same adapter at the current channel
 
   OpenOpts _oo; // as opened (bus/port of the device that came up), for reopen()
