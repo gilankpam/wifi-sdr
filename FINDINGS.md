@@ -715,6 +715,20 @@ One unit, desktop, USB 3 and USB 2 alike (`wsdr_probe shipbench`, 200 reps each)
   150 ms at 2.5 (each restarted before); 0 skips in clean runs. wsdr-studio frozen 15 / 30 / 50 ms ten times at
   40 MS/s: 0 restarts each (its current pin: 10). Soapy: one overflow per freeze.
 
+### Faults that need no restart, and a shorter one where it is needed (8822B, 2026-12-09, `evidence/restart-hole/`)
+- **Live gain:** a refused EP0 transfer of a gain change (LIBUSB_ERROR_PIPE, ~1 in 4-6 min on a Quest 3S per
+  gilankpam/wifi-sdr 6b70d22) ended the run. Now the step goes again with the next bank, from that register's
+  table read. Injected (every 7th such transfer, a gain change every 100 ms, 20 s): 93 restarts and the second
+  gain never reached before; 0 restarts, 187 resends, both gains at their levels now.
+- **`request_usb3(..., force)`:** a chip reading USB23_SW_MODE 2 at USB 2 was left alone (AlreadyTried); a chip
+  can power up that way (fpvDROID, a Mac). Set by hand here, force switched it to USB 3.
+- **The restart after a fault** was a 100 ms pause and a 30 ms drain, the pause from the first Receiver with
+  no measurement. Measured at 40 MS/s (`wsdr_rxtest` "holes": from a run's last sample to the next one's
+  first): faults injected on a healthy stream left a 151 ms hole with 100 + 30, 38 ms with 10 + 10 (fpvDROID's
+  values) and 18 ms with 0 + 2; restarts after an overrun (the FIFO overflowed: what the drain is for) the same
+  ~110 ms shorter. Every configuration started every run the first time, with no extra fault. The Receiver
+  now pauses 10 ms and drains 10 ms after a fault; 30 ms after open or a re-open.
+
 ### Unknowns (Phase 2 exit list)
 1. Does dbg port 0x8fc = 0 give a live bus on *our* unit? devourer reports dbg_port 0 as dead and uses
    0x880 (`docs/la-capture.md`). Conflicting; test both. **Resolved (8822B):** both are live.

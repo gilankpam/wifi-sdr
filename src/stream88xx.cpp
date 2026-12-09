@@ -149,29 +149,47 @@ StreamStats Stream8822b::run(const std::function<bool(const uint8_t *, const Ban
     const Step &op = prog[live_ph];
     const auto &g = igi_reg[op.reg];
     const uint8_t v = static_cast<uint8_t>(live_want | g.keep);
-    switch (op.op) {
-    case Op::Tab:
-      r.r8(static_cast<uint16_t>(kIgiTabReg + v));
-      live_ph++;
-      break;
-    case Op::Write:
-      r.w8(g.reg, v);
-      mixed = true;
-      write_bound = seq + rd.ready() / 5 + 3;
-      live_ph++;
-      break;
-    case Op::Check:
-      if (r.r8(g.reg) == v) {
-        if (++live_ph == static_cast<int>(prog.size())) {
-          live_applied = live_want;
-          live_ph = -1;
-        }
-        break;
-      }
-      if (++live_fails > 16)
-        throw std::runtime_error("live gain: the IGI write does not hold"); // a restart sets it (la.igi)
-      while (prog[live_ph].op != Op::Tab) // again from this register's table read
+    // Again from this register's table read: its write needs the table byte as the last control-IN data.
+    const auto again = [&] {
+      while (prog[live_ph].op != Op::Tab)
         live_ph--;
+    };
+    try {
+      switch (op.op) {
+      case Op::Tab:
+        r.r8(static_cast<uint16_t>(kIgiTabReg + v));
+        live_ph++;
+        break;
+      case Op::Write:
+        mixed = true; // (before the write: a refused one may still have landed)
+        write_bound = seq + rd.ready() / 5 + 3;
+        r.w8(g.reg, v);
+        live_ph++;
+        break;
+      case Op::Check:
+        if (r.r8(g.reg) == v) {
+          if (++live_ph == static_cast<int>(prog.size())) {
+            live_applied = live_want;
+            live_ph = -1;
+          }
+          break;
+        }
+        if (++live_fails > 16)
+          throw std::runtime_error("live gain: the IGI write does not hold"); // a restart sets it (la.igi)
+        again();
+      }
+    } catch (const UsbError &e) {
+      if (e.code != LIBUSB_ERROR_PIPE) // (a timeout blocks for a second: that is no refusal, the run ends)
+        throw;
+      // MEASURED elsewhere (gilankpam/wifi-sdr 6b70d22, Quest 3S, USB 3, 40 MS/s: ~1 in 4-6 min): the chip now
+      // and then refuses one of these EP0 transfers (LIBUSB_ERROR_PIPE) while bulk-IN goes on. Ending the run
+      // for it cost a restart; the same step goes again with the next bank, within the same 16 tries. (An
+      // adapter that is gone fails them all, and bulk-IN with them.) Only a refusal: anything else ends the run.
+      if (++live_fails > 16)
+        throw;
+      if (_c.gain_retries)
+        _c.gain_retries->fetch_add(1, std::memory_order_relaxed);
+      again();
     }
   };
   // The gain of a bank just delivered, before live_gain() acts on it.

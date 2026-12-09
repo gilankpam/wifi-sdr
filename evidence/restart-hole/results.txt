@@ -1,0 +1,38 @@
+# Live gain resend, forced USB 3 switch, the restart after a fault (2026-12-09)
+8812BU on USB 3 (bus 8, xHCI 67:00.4), 40 MS/s unless noted. pipefail.c: LD_PRELOAD fault injector (LIBUSB_ERROR_PIPE).
+
+## Live gain: every 7th live-gain EP0 transfer failed, --gain 20 --gain-hop 35:100, 20 s
+before "banks":28936 "restarts":93 
+        {"ev":"levels","gain":20.0,"banks":28748,"a":[17.7,18.8,267.7,585.8],"b":[11.8,12.9,204.6,472.4]}
+        {"ev":"levels","gain":35.0,"banks":0,"a":[0.0,0.0,0.0,0.0],"b":[0.0,0.0,0.0,0.0]}
+        {"ev":"levels","gain":-1.0,"banks":188,"a":[18.1,20.2,39.1,240.8],"b":[12.2,12.9,18.0,157.1]}
+after  "banks":97700 "restarts":0 "gain_retries":187 
+        {"ev":"levels","gain":20.0,"banks":48521,"a":[19.0,19.7,305.4,852.3],"b":[11.9,12.7,237.9,828.6]}
+        {"ev":"levels","gain":35.0,"banks":48233,"a":[35.0,37.8,773.9,1150.7],"b":[39.4,43.7,750.0,1139.6]}
+        {"ev":"levels","gain":-1.0,"banks":946,"a":[19.1,35.1,462.8,1063.3],"b":[12.0,40.7,294.4,982.6]}
+clean  "banks":73087 "restarts":0 "gain_retries":0 (no faults, 15 s)
+
+## request_usb3 force (8812BU at USB 2 on bus 1, PAD_CTRL2 USB23_SW_MODE set to 2 by hand)
+request_usb3 -> already_tried; with force -> requested, came up at USB 3 (bus 2); switched back to USB 2 after (mode 1).
+
+## The restart after a fault: pause / drain (scratch build with both from the environment), 30 s each
+clean: a fault injected on a healthy stream (every IGI-table read fails; --gain-hop 35:300: 97 faults)
+  p100-d30 "banks":75258 "restarts":97 "med_ms":151.30,"p95_ms":153.17
+  p10-d30  "banks":118903 "restarts":97 "med_ms":58.76,"p95_ms":62.02
+  p10-d10  "banks":128888 "restarts":97 "med_ms":37.88,"p95_ms":40.84
+  p0-d2    "banks":138359 "restarts":97 "med_ms":17.79,"p95_ms":20.13
+dirty: --sink-stall 200:1500 (past the drop limit: a restart after the FIFO overflowed; the hole includes the stall)
+  p100-d30 "banks":118038 "restarts":17 "med_ms":340.93,"p95_ms":345.65
+  p10-d30  "banks":125510 "restarts":17 "med_ms":250.43,"p95_ms":252.85
+  p10-d10  "banks":127221 "restarts":17 "med_ms":231.48,"p95_ms":233.44
+  p0-d2    "banks":128868 "restarts":17 "med_ms":212.20,"p95_ms":214.97
+every config: 0 start retries, 0 re-opens, one restart per fault.
+this branch (10 / 10):
+  clean    "banks":128677 "restarts":97 "med_ms":37.90,"p95_ms":40.96
+  dirty    "banks":127296 "restarts":17 "med_ms":228.93,"p95_ms":231.59
+
+## Review fixes re-checked (USB 2, bus 1, 2.5 MS/s, 15 s, --gain-hop 35:100; pipefail.c PIPEFAIL_CODE)
+every 7th live-gain transfer refused (LIBUSB_ERROR_PIPE): 0 restarts, 109 resends
+every 7th timed out (LIBUSB_ERROR_TIMEOUT): 109 restarts, 0 resends (a timeout is no refusal: the run ends)
+faults on a healthy stream (table reads fail, --gain-hop 35:300): 44 restarts, hole median 91.9 ms, p95 118
+(USB 2's start is slower; main not measured there)

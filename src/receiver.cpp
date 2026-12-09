@@ -76,6 +76,16 @@ static constexpr double kShipMargin = 1.08;
 // USB 3: the slowest a 64 KiB bank shipped (StreamStats::ship_max_us), 8812BU on xHCI 67:00.4, 20 and 40 MS/s,
 // 30-60 s runs (2026-12-09): the C2H engine's ceiling, so about the same on any good USB 3 port.
 static constexpr double kShipUsb3Us = 180;
+// After a stream fault: the pause before the next start and its bulk-IN drain (StreamCfg::drain_ms; 30 after
+// open or a re-open). MEASURED (8812BU, USB 3, 40 MS/s, 97 faults injected on a healthy stream and 17 overrun
+// ones, evidence/restart-hole/): 100 + 30 ms left a 151 ms hole, 10 + 10 a 38 ms one, every start the first
+// time, no stray or extra fault after a dirty restart either (0 + 2 the same, on fewer runs). 10 + 10 is also
+// what fpvDROID / Play RX ship with. The 100 ms pause had no measurement behind it.
+// Only for the first fault in a row (later ones, and the 8812CU's, which is not measured, keep 100 ms: a
+// passing condition gets time to pass before the re-opens and StreamFailing), and the short drain only for a
+// start with the faulted run's settings (8822B; Stream8822c keeps its own 30 ms).
+static constexpr int kFaultPauseMs = 10, kFaultPauseLongMs = 100;
+static constexpr unsigned kFaultDrainMs = 10;
 
 // The latest of a short gapped run's banks to finish shipping (BankInfo::end_us: from its due time, as a
 // continuous run's deadline counts), at the fastest rate of the width open() tuned (the shortest
@@ -173,6 +183,7 @@ void Receiver::open(uint16_t pid, const RxSettings &initial, int bus, const std:
     _set = initial;
     _st = {};
     _st.state = RxState::Opening;
+    _gain_retries = 0;
   }
   const bool cu = jaguar3_pid(pid); // 8812CU and 8812EU: the 8822C path throughout
   OpenOpts o;
@@ -319,6 +330,7 @@ RxStatus Receiver::status() const {
   std::lock_guard<std::mutex> l(_m);
   RxStatus s = _st;
   s.settling = _cfg != _st.cfg && _st.state != RxState::Closed;
+  s.gain_retries = _gain_retries.load(std::memory_order_relaxed);
   return s;
 }
 
@@ -396,6 +408,8 @@ void Receiver::worker() {
   // the last run ended a sweep step cleanly: the next step may drain for 2 ms (StreamCfg::drain_ms);
   // after a start, a re-open, a fault or a settings change it drains the full 30
   bool warm = false;
+  bool after_fault = false; // the last run ended on a fault and was not followed by a re-open or a failed retune
+  uint32_t fault_cfg = 0;    // the settings generation of the run that faulted
   unsigned short_depth = 0; // the last shortfall of posted transfers reported
   while (_active) {
     // Let a burst of setter calls settle before restarting.
@@ -471,6 +485,7 @@ void Receiver::worker() {
         break;
       }
       set_state(RxState::Error, std::string("retune to channel ") + std::to_string(ch) + " failed: " + e.what());
+      after_fault = false;
       std::this_thread::sleep_for(std::chrono::milliseconds(200));
       continue;
     }
@@ -489,7 +504,11 @@ void Receiver::worker() {
     StreamCfg c = stream_cfg(cur, width, _caps);
     if (step >= 0 && warm) // a sweep step's restart after a clean one (8822B; StreamCfg::drain_ms)
       c.drain_ms = 2;
+    else if (after_fault && cfg == fault_cfg)
+      c.drain_ms = kFaultDrainMs;
+    after_fault = false;
     c.live_igi = live_gain(cur, step >= 0) ? &_live_igi : nullptr;
+    c.gain_retries = &_gain_retries;
     c.drop_late = true; // a bank the host collected too late is dropped, not a restart (BankMeta::gap)
     // The chip skips a bank it would start too late to ship whole before the ADC is back at it: period - guard
     // - the link's shipping time (USB 2: what open() measured, + kShipMargin for a continuous run; USB 3:
@@ -652,7 +671,10 @@ void Receiver::worker() {
       }
       continue;
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    after_fault = true;
+    fault_cfg = cfg;
+    std::this_thread::sleep_for(
+        std::chrono::milliseconds(consecutive_faults <= 1 && !_caps.cu ? kFaultPauseMs : kFaultPauseLongMs));
   }
 }
 

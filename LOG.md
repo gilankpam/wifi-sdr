@@ -411,3 +411,10 @@ Evidence: `evidence/phase0/doctor-8812bu-ch{6,1}.{jsonl,stderr}`, `evidence/phas
   layout, so #34's pulse count fits at +16). Drops per pause fell to the overrun (40 MS/s: ~4x fewer). The first
   host read the count at +32 and saw every jump as lost banks: fixed, and a seq jump the count does not
   explain now drops up to the trailer's bank instead of ending the run. FINDINGS "The on-chip program skips".
+
+## 2026-12-09 — live-gain resend, forced USB 3 switch, the restart after a fault (#41)
+- Fault injection by LD_PRELOAD (`evidence/restart-hole/pipefail.c`) for what the bench does not do by itself:
+  refused live-gain transfers (now resent: 93 restarts -> 0), and faults on a healthy stream to time restarts.
+- The restart's hole: 151 ms (100 ms pause + 30 ms drain) -> 38 ms (10 + 10); no start needed a retry at any
+  setting tried, clean or after an overrun. `wsdr_rxtest` prints the holes. `request_usb3` force, tested on a
+  chip set to "already tried" by hand. FINDINGS "Faults that need no restart".

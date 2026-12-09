@@ -21,7 +21,8 @@
 namespace wsdr {
 
 struct UsbError : std::runtime_error {
-  using std::runtime_error::runtime_error;
+  explicit UsbError(const std::string &what, int code = 0) : std::runtime_error(what), code(code) {}
+  int code; // the libusb error (LIBUSB_ERROR_*), 0 if none applies
 };
 
 class Reg {
