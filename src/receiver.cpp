@@ -76,6 +76,13 @@ static constexpr double kShipMargin = 1.08;
 // USB 3: the slowest a 64 KiB bank shipped (StreamStats::ship_max_us), 8812BU on xHCI 67:00.4, 20 and 40 MS/s,
 // 30-60 s runs (2026-12-09): the C2H engine's ceiling, so about the same on any good USB 3 port.
 static constexpr double kShipUsb3Us = 180;
+// After a stream fault: the pause before the next start and its bulk-IN drain (StreamCfg::drain_ms; 30 after
+// open or a re-open). MEASURED (8812BU, USB 3, 40 MS/s, 97 faults injected on a healthy stream and 17 overrun
+// ones, evidence/restart-hole/): 100 + 30 ms left a 151 ms hole, 10 + 10 a 38 ms one, every start the first
+// time, no stray or extra fault after a dirty restart either (0 + 2 the same, on fewer runs). 10 + 10 is also
+// what fpvDROID / Play RX ship with. The 100 ms pause had no measurement behind it.
+static constexpr int kFaultPauseMs = 10;
+static constexpr unsigned kFaultDrainMs = 10;
 
 // The latest of a short gapped run's banks to finish shipping (BankInfo::end_us: from its due time, as a
 // continuous run's deadline counts), at the fastest rate of the width open() tuned (the shortest
@@ -398,6 +405,7 @@ void Receiver::worker() {
   // the last run ended a sweep step cleanly: the next step may drain for 2 ms (StreamCfg::drain_ms);
   // after a start, a re-open, a fault or a settings change it drains the full 30
   bool warm = false;
+  bool after_fault = false; // the last run ended on a fault and was not followed by a re-open
   unsigned short_depth = 0; // the last shortfall of posted transfers reported
   while (_active) {
     // Let a burst of setter calls settle before restarting.
@@ -491,6 +499,9 @@ void Receiver::worker() {
     StreamCfg c = stream_cfg(cur, width, _caps);
     if (step >= 0 && warm) // a sweep step's restart after a clean one (8822B; StreamCfg::drain_ms)
       c.drain_ms = 2;
+    else if (after_fault)
+      c.drain_ms = kFaultDrainMs;
+    after_fault = false;
     c.live_igi = live_gain(cur, step >= 0) ? &_live_igi : nullptr;
     c.gain_retries = &_gain_retries;
     c.drop_late = true; // a bank the host collected too late is dropped, not a restart (BankMeta::gap)
@@ -655,7 +666,8 @@ void Receiver::worker() {
       }
       continue;
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    after_fault = true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(kFaultPauseMs));
   }
 }
 

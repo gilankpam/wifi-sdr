@@ -23,7 +23,8 @@
 // error of consecutive continuous banks against one bank's length (1 + BankMeta::gap of them), and the largest age of a bank's last
 // sample at the sink: the host's delay), sink time per bank (must stay tiny: it runs on
 // the libusb event thread). --sweep retunes over [first, last] every dwell (the wsdr-studio Spectral Map
-// shape) and prints every stream restart with its error.
+// shape) and prints every stream restart with its error. Continuous runs: "holes", the time without samples
+// across each run change (a restart, or a settings change), from the capture stamps.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -150,6 +151,8 @@ int main(int argc, char **argv) {
   // BankMeta::gap: banks missing, the banks that had some before them, and banks whose seq did not follow the
   // run's previous one by 1 + gap (must stay 0)
   uint64_t gap_banks = 0, gap_events = 0, seq_bad = 0, seq_prev = 0;
+  std::vector<double> holes; // continuous runs: from one run's last sample to the next run's first (a restart's hole)
+  holes.reserve(4096);
   auto stall_next = clk::now() + std::chrono::duration_cast<clk::duration>(std::chrono::duration<double>(stall_every_ms / 1e3));
   uint64_t stalls = 0;
   // --grid-ms: per step, the first sample's lateness after its slot's start and the time from its first
@@ -196,6 +199,8 @@ int main(int argc, char **argv) {
       stamp_err_max = std::max(stamp_err_max, std::abs(m.t_utc - stamp_prev - (1.0 + m.gap) * bank_s));
     if (m.gen == stamp_gen && stamp_prev > 0 && m.seq != seq_prev + 1 + m.gap)
       seq_bad++;
+    if (m.gen != stamp_gen && stamp_prev > 0 && !m.gapped && m.step < 0 && holes.size() < holes.capacity())
+      holes.push_back(m.t_utc - (stamp_prev + bank_s));
     seq_prev = m.seq;
     gap_banks += m.gap;
     gap_events += m.gap > 0;
@@ -351,6 +356,11 @@ int main(int argc, char **argv) {
       std::printf("{\"ev\":\"levels\",\"gain\":%.1f,\"banks\":%zu,\"a\":[%.1f,%.1f,%.1f,%.1f],\"b\":[%.1f,%.1f,%.1f,%.1f]}\n",
                   g, a.size(), pc(a, 0), pc(a, .5), pc(a, .99), pc(a, 1), pc(b, 0), pc(b, .5), pc(b, .99), pc(b, 1));
     }
+  }
+  if (!holes.empty()) { // (pc() sorts nothing: sort first)
+    std::sort(holes.begin(), holes.end());
+    std::printf("{\"ev\":\"holes\",\"n\":%zu,\"min_ms\":%.2f,\"med_ms\":%.2f,\"p95_ms\":%.2f,\"max_ms\":%.2f}\n", holes.size(),
+                pc(holes, 0) * 1e3, pc(holes, .5) * 1e3, pc(holes, .95) * 1e3, pc(holes, 1) * 1e3);
   }
   std::printf("{\"ev\":\"rxtest\",\"banks\":%llu,\"msps\":%.2f,\"gens\":%llu,\"restarts\":%llu,\"drops\":%llu,\"gap_banks\":%llu,"
               "\"gap_events\":%llu,\"seq_bad\":%llu,\"stalls\":%llu,\"gain_retries\":%u,\"sink_mean_us\":%.2f,"

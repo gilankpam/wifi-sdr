@@ -48,7 +48,8 @@ struct StreamCfg {
   const std::atomic<int> *live_igi = nullptr;
   std::atomic<unsigned> *gain_retries = nullptr; // counts live-gain transfers the chip refused (each sent again)
   // 8822B: bulk-IN is drained this long after the transfers are posted, before the CPU starts. 30 ms
-  // after a bring-up, a re-open or a fault; a sweep step after a clean one needs 2 (MEASURED, branch
+  // after a bring-up or a re-open; the Receiver uses 10 after a fault (kFaultDrainMs, measured); a sweep
+  // step after a clean one needs 2 (MEASURED, branch
   // fast-retune-probe, PR #37: 1000 steps at 40 MS/s with FastRetune and no gap, 0 faults, no stray or
   // stale banks). Stream8822c keeps 30.
   unsigned drain_ms = 30;
