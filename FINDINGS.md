@@ -480,6 +480,18 @@ opposite-bank window, not USB average throughput. On-chip packing tops out at 3.
   re-open at the 2nd/4th fault stays as the fallback. Open: what wedges the RX DMA in the first place
   (on bus 6 only, so far); a stalling port is worth a try on another cable or with a USB 3 hub, whose
   port error counters (GET_PORT_ERR_COUNT) a root port does not have.
+- **A lead on the cause, from fpvDROID (phones, 20 MS/s, no transmitter on; their `patches/c2h-wedge.md` at
+  de1eaa1, not measured here).** The stall's rate follows the host's handling of its reads:
+  - When the host resubmits them: 100-136 a minute with resubmits spread as a stream thread naturally spreads
+    them; 284 when each packet was collected at once (the bank's last read resubmitted a whole idle gap before
+    the next bank); 1301 with the last two held back until the next bank started.
+  - When the host stops collecting them: with no recovery pulse, about 15 times the usual rate during a pause.
+  - The idle gap between packets: with the chip spacing a bank's five packets 60 us apart, 16 a minute; 88 us
+    apart (no gap over ~55 us), 2. Not adopted there: it halves a bank's spare time for no gain once the
+    freed packets are put back together.
+  Hypothesis: the stall is set off by when the host's requests reach the chip relative to its packets (the
+  worst case had them arrive as a bank starts), more than by the link. A test here: count stalls on bus 6
+  against a host pause (`wsdr_rxtest --sink-stall`) and against the posted depth.
 
 ### The band of the bring-up (8822B, 2026-11-30)
 - **The receive level followed the band the adapter was opened in, not the band it was tuned to.**

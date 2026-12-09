@@ -104,6 +104,9 @@ struct BankMeta {
                          // between them): FFT within a bank only, no continuous recording
   int step = -1;         // sweep step of this run (index into the centres; -1: not sweeping)
   uint32_t pass = 0;     // sweep pass (counts up each time the sweep wraps to step 0)
+  bool stale = false;    // the bank still held samples from two banks earlier (8192 samples back) at its start or
+                         // end: the ADC was not back at it before the chip sent it on (a host that sends slowly;
+                         // StreamCfg::guard_us). The samples are valid IQ, but not in order: treat as a glitch.
   double gain_db = -1;   // fixed gain this bank was captured at, as the chip has it (gain_step steps); < 0:
                          // chip AGC, or a gain change was under way (the 8812BU applies a gain change while
                          // it streams: see Receiver::set)
@@ -192,6 +195,7 @@ struct RxStatus {
   // listening time): dropped, the next slot taken; a count that keeps rising means a period too short
   uint64_t late_steps = 0;
   uint64_t drops = 0;    // banks dropped within runs instead of a restart (BankMeta::gap), as they happen
+  uint64_t stale = 0;    // banks delivered with samples from two banks earlier (BankMeta::stale), since open()
   unsigned gain_retries = 0; // live-gain transfers the chip refused and the stream sent again (since open())
   RxGaveUp gave_up = RxGaveUp::None; // why the worker ended for good (with state Lost / Error), else None
   int step = -1;         // sweep step of the current run (-1: not sweeping)

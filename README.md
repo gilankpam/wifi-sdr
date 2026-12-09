@@ -100,7 +100,8 @@ TX is out of scope. The chips have no arbitrary-IQ transmit path (see `notes/tx-
 - **`wsdrcore` library / `wsdr::Receiver`** ([src/receiver.h](src/receiver.h)): the app-facing API. It
   opens, tunes, streams, restarts on faults and hands each bank to a sink. A bank the host collected too
   late (a pause) is dropped instead of a restart: `BankMeta::gap` counts the banks missing before a bank, and
-  `RxStatus::drops` all of them; `RxStatus::gave_up` says why a receiver stopped for good. `wsdr::Recorder`
+  `RxStatus::drops` all of them; `BankMeta::stale` flags a bank that still held samples from two banks earlier (a host
+  too slow to collect it), counted in `RxStatus::stale`; `RxStatus::gave_up` says why a receiver stopped for good. `wsdr::Recorder`
   ([src/recording.h](src/recording.h)) records those banks in any of the formats below from a sink.
   [wsdr-studio](https://github.com/snokvist/wsdr-studio), the desktop app, consumes it as a CMake
   subproject.

@@ -595,9 +595,11 @@ void Receiver::worker() {
       meta.seq = seq++;
       meta.gap = gap;
       meta.gain_db = bi.igi < 0 ? -1 : gain_of(bi.igi, _caps.cu);
+      meta.stale = bi.stale;
       {
         std::lock_guard<std::mutex> l(_m);
         _st.banks++;
+        _st.stale += bi.stale;
         _st.ship_max_us = std::max(_st.ship_max_us, bi.ship_us);
         // A frequency change inside the same step needs no restart (set() leaves _cfg alone), so the
         // shift follows _set; after a hardware change (_cfg moved on) this run keeps its own frequency.

@@ -279,11 +279,11 @@ private:
     char b[640]; // (every field but the error: well under 640)
     std::snprintf(b, sizeof b,
                   "{\"ev\":\"status\",\"t\":%.1f,\"state\":\"%s\",\"banks\":%llu,\"msps\":%.2f,\"restarts\":%llu,"
-                  "\"drops\":%llu,\"gaps\":%llu,\"gap_banks\":%llu,\"seq_bad\":%llu,\"gens\":%llu,\"stalls\":%llu,\"stamp_err_max_us\":%.1f,"
+                  "\"drops\":%llu,\"stale\":%llu,\"gaps\":%llu,\"gap_banks\":%llu,\"seq_bad\":%llu,\"gens\":%llu,\"stalls\":%llu,\"stamp_err_max_us\":%.1f,"
                   "\"fs\":%.0f,\"centre\":%.0f,\"width\":%d,\"gapped\":%d,\"gave_up\":\"%s\",\"error\":\"",
                   std::chrono::duration<double>(now - _t0).count(), rx_state_name(r.state),
                   static_cast<unsigned long long>(banks), (banks - _last_banks) * Stream8822b::kBankSamples / dt / 1e6,
-                  static_cast<unsigned long long>(r.restarts), static_cast<unsigned long long>(r.drops),
+                  static_cast<unsigned long long>(r.restarts), static_cast<unsigned long long>(r.drops), static_cast<unsigned long long>(r.stale),
                   static_cast<unsigned long long>(_st->gaps.load()), static_cast<unsigned long long>(_st->gap_banks.load()),
                   static_cast<unsigned long long>(_st->seq_bad.load()), static_cast<unsigned long long>(_st->gens.load()),
                   static_cast<unsigned long long>(_st->stalls.load()),
