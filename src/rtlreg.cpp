@@ -14,7 +14,6 @@ constexpr unsigned kTimeoutMs = 1000;
 constexpr uint16_t kRegPktbufDbgSel = 0x0106; // 0x69 = packet-buffer debug access
 constexpr uint16_t kRegPktbufPage = 0x0140;   // [11:0] = OCP[23:12]
 constexpr uint16_t kWindow = 0x8000;          // 4 KiB window
-constexpr uint16_t kRegDdmaCh0 = 0x1200;      // SA, DA, CTRL (OWN = bit 31)
 } // namespace
 
 std::string hex32(uint32_t v) {

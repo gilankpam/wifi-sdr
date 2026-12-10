@@ -129,6 +129,7 @@ void Session::open(const OpenOpts &o) {
 
   devourer::DeviceConfig cfg;
   cfg.tuning.thermal_track = o.thermal_track;
+  _thermal = o.thermal_track;
   // Jaguar3 (8822C/E): devourer starts a coex/phydm runtime thread after bring-up that keeps a bulk-IN
   // read posted (it steals C2H packets from our reader) and rewrites DIG/IGI every ~2 s. All wifi-sdr
   // users own bulk-IN and want fixed gain. The switch (tuning.j3_runtime_thread, OpenIPC/devourer#498)

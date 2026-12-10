@@ -48,7 +48,7 @@ function(wsdr_add_fw name text_addr)
     COMMENT "MIPS16e2 ${name} @ ${text_addr}")
   set(WSDR_FW_HEADERS ${WSDR_FW_HEADERS} ${WSDR_FW_OUT}/${name}.h PARENT_SCOPE)
 endfunction()
-foreach(fw marker8822b c2hbench8822b latime8822b packbench8822b shipbench8822b stream8822b txbench8822b tx914sweep8822b txfsk8822b)
+foreach(fw marker8822b c2hbench8822b latime8822b packbench8822b shipbench8822b stream8822b txbench8822b tx914sweep8822b txfsk8822b txlok8822b txvid8822b)
   wsdr_add_fw(${fw} 0x80000230)
 endforeach()
 foreach(fw marker8822c c2hbench8822c latime8822c stream8822c)
@@ -62,7 +62,8 @@ endif()
 
 # ---- the receive core: both chips (8822B and 8822C streamers), consumed by the tools and by apps ----
 add_library(wsdrcore STATIC src/rtlreg.cpp src/session.cpp src/la88xx.cpp src/cpu88xx.cpp src/c2h88xx.cpp
-            src/stream88xx.cpp src/cpu8822c.cpp src/stream_cu.cpp src/receiver.cpp src/usbmode.cpp src/recording.cpp)
+            src/stream88xx.cpp src/cpu8822c.cpp src/stream_cu.cpp src/receiver.cpp src/usbmode.cpp src/recording.cpp
+            src/vtx.cpp src/ntsc_compose.cpp)
 target_include_directories(wsdrcore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${DEVOURER_DIR}/examples/common
                            ${WSDR_FW_OUT})
 target_link_libraries(wsdrcore PUBLIC devourer)
@@ -85,6 +86,8 @@ add_library(pk48 SHARED src/pk48.cpp) # the pk48 reader's decoder (tools/pk48.py
 
 add_executable(wsdr_txprobe src/wsdr_txprobe.cpp)
 target_link_libraries(wsdr_txprobe wsdrcore)
+add_executable(wsdr_vtx src/wsdr_vtx.cpp) # experimental analog video TX (src/vtx.h)
+target_link_libraries(wsdr_vtx wsdrcore)
 
 add_executable(wsdr_rxtest src/wsdr_rxtest.cpp)
 target_link_libraries(wsdr_rxtest wsdrcore iqdsp)

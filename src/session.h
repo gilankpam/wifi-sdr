@@ -86,6 +86,7 @@ public:
   Reg &reg() { return *_reg; }
   bool superspeed() const { return _ss; }
   std::string chip() const { return _chip; }
+  bool thermal_track() const { return _thermal; } // as opened (OpenOpts::thermal_track)
   // The adapter's permanent MAC from its efuse ("aa:bb:cc:dd:ee:ff"), read once at open: an identity that
   // stays with the dongle whatever port or host it is plugged into. Empty if devourer could not read it.
   std::string mac() const { return _mac; }
@@ -109,6 +110,7 @@ private:
   std::string _mac;
   int _bw = -1, _offset = -1; // as last tuned (-1: unknown, after a tune that failed part-way)
   bool _j3 = false; // 8822C / 8822E: no narrowband widths (Stream8822c keeps the full LA clock)
+  bool _thermal = true;
 };
 
 } // namespace wsdr

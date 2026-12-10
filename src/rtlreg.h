@@ -20,6 +20,8 @@
 
 namespace wsdr {
 
+constexpr uint16_t kRegDdmaCh0 = 0x1200; // DDMA channel 0: SA, DA, CTRL (OWN = bit 31, length [17:0])
+
 struct UsbError : std::runtime_error {
   explicit UsbError(const std::string &what, int code = 0) : std::runtime_error(what), code(code) {}
   int code; // the libusb error (LIBUSB_ERROR_*), 0 if none applies

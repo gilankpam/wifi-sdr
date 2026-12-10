@@ -9,7 +9,8 @@ bulk-IN (C2H) path. On the host, the banks are reassembled, checked for gaps and
 offered as an SDR stream. Chip bring-up (firmware, RF, tuning) comes from
 [devourer](https://github.com/OpenIPC/devourer), a userspace libusb driver.
 
-Status: **experimental, receive only.** Every number here was measured on two bench units on one host.
+Status: **experimental, receive only**, plus one experimental transmitter: [analog video](#experimental-analog-video-tx)
+as a test source for the receive side. Every number here was measured on two bench units on one host.
 The evidence is under [`evidence/`](evidence/), and the details are in [FINDINGS.md](FINDINGS.md).
 
 ## What works
@@ -247,11 +248,34 @@ rx.start([](const uint8_t *bank, size_t n, const wsdr::BankMeta &m) {
 rx.set(new_settings);   // applied between stream runs; a same-step retune does not restart
 ```
 
+## Experimental: analog video TX
+
+An RTL8812BU can send analog FM video (NTSC colour) as a test source for the receive side: one adapter
+transmits a known picture or video, a second one decodes it (for example wsdr-studio's video tap). The
+embedded CPU rotates the RF LO-leak IDAC vector at 5 MS/s (single-sideband FM); frames are uploaded over bulk
+OUT and copied in during vertical blanking. Expect a recognisable, grainy picture with pale, textured colour
+(258 x 230, 60 fields/s, up to 60 new frames/s; ~92 % of lines locked at 1 m, gain 20). Analog FPV goggles
+lock with some tearing and faded colour at up to 30 frames/s (more tearing at 60); `--mid-grey` gives a
+cleaner picture in wsdr-studio, but goggles do not lock to it.
+Details and measurements: [tx_research/fmvideo/README.md](tx_research/fmvideo/README.md).
+
+**Transmitting needs a licence in many places; you choose the channel, the gain and how long.**
+
+```sh
+wsdr_vtx --channel 161 --testcard --seconds 10
+ffmpeg -re -i clip.mp4 -vf "fps=30,crop=ih*4/3:ih,scale=258:230" -pix_fmt rgb24 -f rawvideo - |
+  wsdr_vtx --channel 161 --raw - --seconds 30
+```
+
+In code: `wsdr::VideoTx` (`src/vtx.h`) plays a `VtxField` made by `wsdr::NtscComposer` (`src/ntsc_compose.h`)
+on a `Session` opened with `thermal_track = false`, and `frame()` updates the picture. The adapter must be
+on USB 3 (`wsdr_usbmode --to 3`).
+
 ## Repository map
 
 | Path | Contents |
 |---|---|
-| `src/` | The host core: `Session` (devourer bring-up), `la88xx` (LA ring), `cpu88xx`/`cpu8822c` (on-chip loaders), `c2h88xx`, `stream88xx`/`stream_cu` (streamers), `receiver`, `usbmode`, `iqdsp`. Also the CLI tools. |
+| `src/` | The host core: `Session` (devourer bring-up), `la88xx` (LA ring), `cpu88xx`/`cpu8822c` (on-chip loaders), `c2h88xx`, `stream88xx`/`stream_cu` (streamers), `receiver`, `usbmode`, `iqdsp`; the experimental video transmitter `vtx` + `ntsc_compose`. Also the CLI tools. |
 | `src/fw/` | The on-chip MIPS16e2 programs: marker, C2H bench, LA timing and the streamers, for each chip. |
 | `src/soapy/` | The SoapySDR module. |
 | `web/` | The web build: Emscripten CMake, libusb's WebUSB backend, `wsdr_web.cpp` and the test page (`web/site/`). |
@@ -274,7 +298,8 @@ rx.set(new_settings);   // applied between stream runs; a same-step retune does 
 
 ## Safety
 
-- The tools only receive. On-chip code lives in RAM and is gone after a power cycle.
+- The tools only receive, except `wsdr_vtx` and the research probe `wsdr_txprobe` (bench rules:
+  `lab/`). On-chip code lives in RAM and is gone after a power cycle.
 - The tools never write to efuse or flash, and never change the VID/PID. The registers they touch are
   snapshotted and restored.
 - If an adapter hangs, a physical replug recovers it.

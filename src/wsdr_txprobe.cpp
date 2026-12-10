@@ -3,6 +3,8 @@
 //
 // Every TX mode is gated on lab/test-setup.conf (cabled=yes, attenuation > 0,
 // tx_paths non-empty, tx_adapter bus/port match) and lab/allowed_channels.txt.
+// radiated_ack=yes instead of cabled=yes permits over-the-air runs (antennas, no
+// attenuator): channel 161 only, same 10 s cap; the session line says "setup".
 // All register writes after bring-up are logged as JSONL (address, mask, old,
 // new, timestamp) and restored in reverse order on exit. The hold is capped at
 // 10 s; SIGINT/SIGTERM and a hard alarm end it, and the supervisor also resets
@@ -15,6 +17,21 @@
 //                     [--ook-src lo|gain] [--gain N] [--seconds 3]
 //   wsdr_txprobe raw  --pid 0xb812 ... [--bb ADDR=MASK:VALUE] [--rf P:ADDR=MASK:VALUE]
 //                     [--seconds 3]
+//   wsdr_txprobe lok  --pid 0xb812 ... --lok-seq FILE [--lok-path 0|1] [--lok-gate 0|1]
+//                     [--lok-reps N] [--gain N] [--seconds 3]
+//       CW on one path, then host-paced writes of the LO-leak IDAC (RF 0x58 I [19:14],
+//       Q [13:8], bit 1 LO injection) relative to its calibrated value; --lok-gate 1 sets
+//       RF 0xDF[4] so the IDAC follows 0x58 instead of the LOK LUT.
+//   wsdr_txprobe fwlok --pid 0xb812 ... [--lok-path 0|1] [--lok-n 16] [--lok-radius 14]
+//                     [--lok-dir 1|-1] [--lok-spin N] --fw-count N [--gain N] [--seconds 3]
+//       txlok8822b.S plays an N-point IDAC circle (LO injection off, 0xDF[4] gate on) into
+//       the path's LSSI port on the embedded CPU: a tone at writes_per_s / N.
+//   wsdr_txprobe fwvid --pid 0xb812 ... --vid-bin F.vidb [--vid-frames F.vidf] [--lok-i0 I --lok-q0 Q]
+//                     [--gain N] [--seconds 3]
+//       FM video (VideoTx, src/vtx.h) from files composed by tx_research/fmvideo/colour_field.py: the
+//       research path; wsdr_vtx is the tool. --lok-i0/--lok-q0: circle centre in codes (fractional).
+//   wsdr_txprobe memprobe --pid 0xb812 ...
+//       No RF: writes tags through DMEM/IMEM and reads them back (DMEM wraps at 64 KiB).
 //   wsdr_txprobe reset --pid 0xb812 [--bus 7] [--port 1]
 //       libusb_reset_device only; no bring-up, no TX. Used by the supervisor.
 //
@@ -26,6 +43,7 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cinttypes>
 #include <csignal>
 #include <cstdint>
@@ -52,6 +70,8 @@
 #include "txbench8822b.h"
 #include "tx914sweep8822b.h"
 #include "txfsk8822b.h"
+#include "txlok8822b.h"
+#include "vtx.h"
 #include "cpu88xx.h"
 #include "session.h"
 
@@ -88,6 +108,7 @@ std::string trim(std::string s) {
 
 struct LabCfg {
   bool cabled = false;
+  bool radiated = false; // radiated_ack=yes: antennas, no cable; channel 161 only
   int attenuation_db = 0;
   std::string tx_paths;
   int tx_bus = -1;
@@ -146,6 +167,8 @@ bool load_lab(const std::string &conf_path, const std::string &chan_path, LabCfg
     const std::string v = trim(line.substr(eq + 1));
     if (k == "cabled")
       c.cabled = (v == "yes" || v == "1" || v == "true");
+    else if (k == "radiated_ack")
+      c.radiated = (v == "yes" || v == "1" || v == "true");
     else if (k == "attenuation_db")
       c.attenuation_db = std::atoi(v.c_str());
     else if (k == "tx_paths")
@@ -158,11 +181,15 @@ bool load_lab(const std::string &conf_path, const std::string &chan_path, LabCfg
       }
     }
   }
-  if (!c.cabled) {
-    err = "lab/test-setup.conf says cabled=no (or missing)";
+  if (c.cabled && c.radiated) {
+    err = "lab/test-setup.conf says both cabled=yes and radiated_ack=yes";
     return false;
   }
-  if (c.attenuation_db <= 0) {
+  if (!c.cabled && !c.radiated) {
+    err = "lab/test-setup.conf says neither cabled=yes nor radiated_ack=yes";
+    return false;
+  }
+  if (c.cabled && c.attenuation_db <= 0) {
     err = "attenuation_db must be > 0";
     return false;
   }
@@ -195,8 +222,11 @@ bool load_lab(const std::string &conf_path, const std::string &chan_path, LabCfg
       c.channels.insert(std::stoi(chan_line.substr(j, i - j)));
     }
   }
+  if (c.radiated) // over the air: ch 161 (5805 MHz) only, whatever the list says
+    c.channels = c.channels.count(161) ? std::set<int>{161} : std::set<int>{};
   if (c.channels.empty()) {
-    err = "allowed_channels list is empty";
+    err = c.radiated ? "radiated_ack=yes needs 161 in the allowed_channels list"
+                     : "allowed_channels list is empty";
     return false;
   }
   return true;
@@ -230,6 +260,18 @@ struct Args {
   uint32_t fsk_dwell_us = 1000;
   uint32_t fsk_cycles = 0;
   uint32_t fsk_amp = 0;
+  int lok_path = 1;
+  int lok_gate = 1;
+  int lok_reps = 1;
+  std::string lok_seq;
+  int lok_n = 16;
+  int lok_radius = 14;
+  int lok_dir = 1;
+  uint32_t lok_spin = 0;
+  std::string vid_bin, vid_frames;
+  double lok_ci = 0, lok_cq = 0;   // fwlok: circle centre offset from the read LOK value (codes)
+  double lok_i0 = -1, lok_q0 = -1; // fwlok/fwvid: absolute circle centre (codes; -1: from the LOK value)
+  int cpuclk = -1; // fwlok: MCUFW_CTRL (0x80) [13:12] while the CPU plays, -1 = leave
 };
 
 unsigned long num(const char *s) { return std::strtoul(s, nullptr, 0); }
@@ -265,6 +307,21 @@ bool parse(int argc, char **argv, Args &a) {
     else if (k == "--fsk-dwell-us") a.fsk_dwell_us = static_cast<uint32_t>(num(v()));
     else if (k == "--fsk-cycles") a.fsk_cycles = static_cast<uint32_t>(num(v()));
     else if (k == "--fsk-amp") a.fsk_amp = static_cast<uint32_t>(num(v()));
+    else if (k == "--lok-path") a.lok_path = static_cast<int>(num(v()));
+    else if (k == "--lok-gate") a.lok_gate = static_cast<int>(num(v()));
+    else if (k == "--lok-reps") a.lok_reps = static_cast<int>(num(v()));
+    else if (k == "--lok-seq") a.lok_seq = v();
+    else if (k == "--lok-n") a.lok_n = static_cast<int>(num(v()));
+    else if (k == "--lok-radius") a.lok_radius = static_cast<int>(num(v()));
+    else if (k == "--lok-dir") a.lok_dir = std::atoi(v());
+    else if (k == "--lok-spin") a.lok_spin = static_cast<uint32_t>(num(v()));
+    else if (k == "--vid-bin") a.vid_bin = v();
+    else if (k == "--vid-frames") a.vid_frames = v();
+    else if (k == "--cpuclk") a.cpuclk = std::atoi(v());
+    else if (k == "--lok-ci") a.lok_ci = std::atof(v());
+    else if (k == "--lok-i0") a.lok_i0 = std::atof(v());
+    else if (k == "--lok-q0") a.lok_q0 = std::atof(v());
+    else if (k == "--lok-cq") a.lok_cq = std::atof(v());
     else if (k == "--bb") a.bb_ops.push_back(v());
     else if (k == "--rf") a.rf_ops.push_back(v());
     else if (k == "--log") a.log = v();
@@ -290,6 +347,8 @@ bool parse(int argc, char **argv, Args &a) {
   a.fsk_f2 &= 0xfff;
   a.fsk_dwell_us = std::clamp(a.fsk_dwell_us, 1u, 1000000u);
   a.fsk_amp = std::clamp(a.fsk_amp, 0u, 63u);
+  a.lok_path = std::clamp(a.lok_path, 0, 1);
+  a.lok_reps = std::clamp(a.lok_reps, 1, 100000);
   a.open.thermal_track = false;
   if (a.pattern.empty())
     a.pattern = "1";
@@ -738,9 +797,11 @@ int run_tx(Args a) {
   if (a.tx_power >= 0)
     s.radio()->SetTxPower(static_cast<uint8_t>(a.tx_power));
   std::printf("{\"ev\":\"session\",\"chip\":\"%s\",\"superspeed\":%d,\"channel\":%d,"
-              "\"tx_bus\":%d,\"tx_port\":\"%s\",\"attenuation_db\":%d,\"tx_paths\":\"%s\"}\n",
+              "\"tx_bus\":%d,\"tx_port\":\"%s\",\"setup\":\"%s\",\"attenuation_db\":%d,"
+              "\"tx_paths\":\"%s\"}\n",
               s.chip().c_str(), s.superspeed() ? 1 : 0, a.open.channel, a.open.bus,
-              a.open.port.c_str(), cfg.attenuation_db, cfg.tx_paths.c_str());
+              a.open.port.c_str(), cfg.radiated ? "radiated" : "cabled", cfg.attenuation_db,
+              cfg.tx_paths.c_str());
 
   std::string logpath = a.log;
   if (logpath.empty())
@@ -978,6 +1039,265 @@ int run_tx(Args a) {
       reglog.bb_m(0x0100, 0x100, 0x1);
       reglog.restore();
       armed = false;
+    } else if (a.mode == "lok") {
+      // LO-leak IDAC probe (RF 0x58: I [19:14], Q [13:8], bit 1 LO injection; RF 0xDF[4]
+      // = take the IDAC from 0x58 instead of the LOK LUT). Host-paced steps from a file of
+      // "dI dQ lo ms" lines, relative to the calibrated (I0, Q0); read back after each write.
+      struct Step {
+        int di, dq, lo;
+        double ms;
+      };
+      std::vector<Step> steps;
+      {
+        std::ifstream f(a.lok_seq);
+        if (!f)
+          throw std::runtime_error("cannot read --lok-seq " + a.lok_seq);
+        std::string line;
+        while (std::getline(f, line)) {
+          const size_t hash = line.find('#');
+          if (hash != std::string::npos)
+            line.erase(hash);
+          Step st{};
+          if (std::sscanf(line.c_str(), "%d %d %d %lf", &st.di, &st.dq, &st.lo, &st.ms) == 4)
+            steps.push_back(st);
+        }
+        if (steps.empty())
+          throw std::runtime_error("--lok-seq has no steps");
+      }
+      const int p = a.lok_path;
+      static const uint32_t dump_rf[] = {0x00, 0x08, 0x18, 0x33, 0x56, 0x58, 0x65, 0xb8,
+                                         0xbe, 0xc4, 0xc5, 0xc6, 0xc7, 0xc8, 0xc9, 0xca,
+                                         0xdf, 0xef};
+      for (int dp = 0; dp < 2; dp++) {
+        std::printf("{\"ev\":\"lok.dump\",\"path\":%d", dp);
+        for (uint32_t r : dump_rf)
+          std::printf(",\"rf%02x\":\"0x%05x\"", r, reglog.rf_get(dp, r));
+        std::printf(",\"bb%s\":\"0x%08x\"}\n", dp ? "e00" : "c00",
+                    reglog.bb_r(dp ? 0x0e00 : 0x0c00));
+      }
+      reglog.bb_m(0x0808, (1u << 29) | (1u << 28), 0x0);
+      reglog.rf_m(p, 0x00, 0xf0000, 0x2);
+      reglog.rf_m(p, 0x00, 0x1f, static_cast<uint32_t>(a.gain));
+      reglog.rf_m(p, 0x58, 0x2, 0x1);
+      reglog.bb_w(0x0cb0, 0x77777777);
+      reglog.bb_w(0x0eb0, 0x77777777);
+      reglog.bb_m(0x0cb4, 0xffff, 0x7777);
+      reglog.bb_m(0x0eb4, 0xffff, 0x7777);
+      reglog.bb_m(0x0cbc, 0xfff, 0xb);
+      reglog.bb_m(0x0ebc, 0xfff, 0x830);
+      armed = true;
+      const uint32_t v0 = reglog.rf_get(p, 0x58);
+      const int i0 = static_cast<int>((v0 >> 14) & 0x3f), q0 = static_cast<int>((v0 >> 8) & 0x3f);
+      const uint32_t low = v0 & 0xfdu;
+      if (a.lok_gate)
+        reglog.rf_m(p, 0xdf, 0x10, 0x1);
+      std::printf("{\"ev\":\"armed\",\"mode\":\"lok\",\"path\":%d,\"gain\":%d,\"gate\":%d,"
+                  "\"rf58\":\"0x%05x\",\"i0\":%d,\"q0\":%d,\"rfdf\":\"0x%05x\","
+                  "\"rf58_after_gate\":\"0x%05x\",\"steps\":%zu,\"log\":\"%s\"}\n",
+                  p, a.gain, a.lok_gate, v0, i0, q0, reglog.rf_get(p, 0xdf),
+                  reglog.rf_get(p, 0x58), steps.size(), logpath.c_str());
+      std::fflush(stdout);
+      const auto end = Clock::now() + std::chrono::duration_cast<Clock::duration>(
+                                          std::chrono::duration<double>(a.seconds));
+      auto next = Clock::now();
+      uint64_t mism = 0, nw = 0;
+      for (int rep = 0; rep < a.lok_reps && !g_stop && Clock::now() < end; rep++) {
+        for (size_t k = 0; k < steps.size() && !g_stop && Clock::now() < end; k++) {
+          const Step &st = steps[k];
+          const int ii = std::clamp(i0 + st.di, 0, 63), qq = std::clamp(q0 + st.dq, 0, 63);
+          const uint32_t w = (static_cast<uint32_t>(ii) << 14) | (static_cast<uint32_t>(qq) << 8) |
+                             low | (st.lo ? 0x2u : 0x0u);
+          reglog.rf_m(p, 0x58, 0xfffff, w);
+          const uint32_t rb = reglog.rf_get(p, 0x58);
+          nw++;
+          if (rb != w)
+            mism++;
+          if (rep == 0)
+            std::printf("{\"ev\":\"lok.step\",\"k\":%zu,\"t_ns\":%llu,\"i\":%d,\"q\":%d,"
+                        "\"lo\":%d,\"w\":\"0x%05x\",\"rb\":\"0x%05x\"}\n",
+                        k, static_cast<unsigned long long>(now_ns()), ii, qq, st.lo, w, rb);
+          next += std::chrono::duration_cast<Clock::duration>(
+              std::chrono::duration<double, std::milli>(st.ms));
+          while (!g_stop && Clock::now() < next)
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
+        }
+      }
+      std::printf("{\"ev\":\"lok.done\",\"writes\":%llu,\"readback_mismatch\":%llu}\n",
+                  static_cast<unsigned long long>(nw), static_cast<unsigned long long>(mism));
+      reglog.rf_m(p, 0x58, 0x2, 0x0);
+      reglog.bb_m(0x0808, (1u << 29) | (1u << 28), 0x3);
+      reglog.restore();
+      armed = false;
+    } else if (a.mode == "fwlok") {
+      // The CPU plays an N-point circle of RF 0x58 words (LO injection off, IDAC gated in)
+      // round-robin into the path's LSSI port: a tone at write_rate / N from the null.
+      const int p = a.lok_path;
+      const int n = a.lok_n;
+      if (n < 2 || n > 1024 || (n & (n - 1)))
+        throw std::runtime_error("--lok-n must be a power of 2, 2..1024");
+      reglog.bb_m(0x0808, (1u << 29) | (1u << 28), 0x0);
+      reglog.rf_m(p, 0x00, 0xf0000, 0x2);
+      reglog.rf_m(p, 0x00, 0x1f, static_cast<uint32_t>(a.gain));
+      reglog.rf_m(p, 0x58, 0x2, 0x1);
+      reglog.bb_w(0x0cb0, 0x77777777);
+      reglog.bb_w(0x0eb0, 0x77777777);
+      reglog.bb_m(0x0cb4, 0xffff, 0x7777);
+      reglog.bb_m(0x0eb4, 0xffff, 0x7777);
+      reglog.bb_m(0x0cbc, 0xfff, 0xb);
+      reglog.bb_m(0x0ebc, 0xfff, 0x830);
+      armed = true;
+      const uint32_t v0 = reglog.rf_get(p, 0x58);
+      const int i0 = static_cast<int>((v0 >> 14) & 0x3f), q0 = static_cast<int>((v0 >> 8) & 0x3f);
+      const uint32_t low = v0 & 0xfdu;
+      reglog.rf_m(p, 0xdf, 0x10, 0x1);
+      std::vector<uint32_t> tab(static_cast<size_t>(n));
+      for (int k = 0; k < n; k++) {
+        const double ph = (a.lok_dir < 0 ? -1.0 : 1.0) * 2.0 * 3.14159265358979323846 * k / n;
+        const int ii = std::clamp(static_cast<int>(std::lround((a.lok_i0 >= 0 ? a.lok_i0 : i0 + a.lok_ci) + a.lok_radius * std::cos(ph))), 0, 63);
+        const int qq = std::clamp(static_cast<int>(std::lround((a.lok_q0 >= 0 ? a.lok_q0 : q0 + a.lok_cq) + a.lok_radius * std::sin(ph))), 0, 63);
+        tab[static_cast<size_t>(k)] = (0x58u << 20) | (static_cast<uint32_t>(ii) << 14) |
+                                      (static_cast<uint32_t>(qq) << 8) | low;
+      }
+      Cpu8822b cpu(s.reg());
+      cpu.load(txlok8822b_bin, txlok8822b_bin_len);
+      struct Blk {
+        uint32_t magic, reg, count, mask, spin, t0, elapsed, done;
+      } b{0x54584C31u, p ? 0x0e90u : 0x0c90u, a.fw_count, static_cast<uint32_t>((n - 1) * 4),
+          a.lok_spin, 0, 0, 0};
+      cpu.dmem_write(0x1000, &b, sizeof b);
+      cpu.dmem_write(0x1040, tab.data(), tab.size() * 4);
+      std::printf("{\"ev\":\"armed\",\"mode\":\"fwlok\",\"path\":%d,\"gain\":%d,\"i0\":%d,"
+                  "\"q0\":%d,\"n\":%d,\"radius\":%d,\"dir\":%d,\"spin\":%u,\"count\":%u,"
+                  "\"word0\":\"0x%07x\"}\n",
+                  p, a.gain, i0, q0, n, a.lok_radius, a.lok_dir, a.lok_spin, a.fw_count, tab[0]);
+      std::fflush(stdout);
+      const uint16_t r80_was = s.reg().r16(0x0080);
+      if (a.cpuclk >= 0)
+        s.reg().w16(0x0080, static_cast<uint16_t>((r80_was & ~0x3000u) | ((a.cpuclk & 3) << 12)));
+      std::printf("{\"ev\":\"cpuclk\",\"r80_was\":\"0x%04x\",\"r80\":\"0x%04x\"}\n", r80_was,
+                  s.reg().r16(0x0080));
+      std::fflush(stdout);
+      cpu.start();
+      const auto deadline = Clock::now() + std::chrono::duration_cast<Clock::duration>(
+                                             std::chrono::duration<double>(a.seconds));
+      while (!g_stop && Clock::now() < deadline) {
+        cpu.dmem_read(0x1000, &b, sizeof b);
+        if (b.done)
+          break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+      }
+      cpu.halt();
+      const double rate = b.elapsed ? b.count * 1e6 / b.elapsed : 0.0;
+      std::printf("{\"ev\":\"fwlok\",\"count\":%u,\"elapsed_us\":%u,\"writes_per_s\":%.1f,"
+                  "\"tone_hz\":%.1f,\"done\":%u}\n",
+                  b.count, b.elapsed, rate, rate / n * (a.lok_dir < 0 ? -1 : 1), b.done);
+      reglog.rf_m(p, 0x58, 0x2, 0x0);
+      reglog.bb_m(0x0808, (1u << 29) | (1u << 28), 0x3);
+      reglog.restore();
+      armed = false;
+    } else if (a.mode == "fwvid") {
+      // Research front end over VideoTx (src/vtx.h): a field composed by tx_research/fmvideo/colour_field.py
+      // (--vid-bin, VIDB) and optional frame updates (--vid-frames, VIDF) played at the file's rate.
+      // VIDB (u32 LE): magic "VIDB", run count, lines, DMEM offset, DMEM bytes, IMEM bytes (0); runs; DMEM.
+      // VIDF: magic "VIDF", DMEM offset, frame bytes, frame count, fps x 1000, resume run, slot samples,
+      // filler step; frames.
+      VtxField f;
+      uint32_t lines = 0;
+      std::vector<uint8_t> frames;
+      double fps = 0;
+      uint32_t nfr = 0;
+      {
+        std::ifstream in(a.vid_bin, std::ios::binary);
+        uint32_t h[6] = {};
+        in.read(reinterpret_cast<char *>(h), sizeof h);
+        if (!in || h[0] != 0x42444956u || h[5] != 0)
+          throw std::runtime_error("--vid-bin: bad header (or an IMEM blob, no longer supported)");
+        f.runs.resize(h[1]);
+        in.read(reinterpret_cast<char *>(f.runs.data()), static_cast<std::streamsize>(f.runs.size() * 4));
+        f.dmem.resize(h[4]);
+        in.read(reinterpret_cast<char *>(f.dmem.data()), static_cast<std::streamsize>(f.dmem.size()));
+        if (!in)
+          throw std::runtime_error("--vid-bin is short");
+        while (f.dmem.size() % 4)
+          f.dmem.push_back(0);
+        lines = h[2];
+        f.dmem_off = h[3];
+      }
+      if (!a.vid_frames.empty()) {
+        std::ifstream in(a.vid_frames, std::ios::binary);
+        uint32_t h[8] = {};
+        in.read(reinterpret_cast<char *>(h), sizeof h);
+        if (!in || h[0] != 0x46444956u || !h[3] || !h[4])
+          throw std::runtime_error("--vid-frames: bad header");
+        f.pic_off = h[1];
+        f.pic_len = h[2];
+        nfr = h[3];
+        fps = h[4] / 1000.0;
+        f.resume_run = h[5];
+        f.slot_samples = h[6];
+        f.fill_step = static_cast<int32_t>(h[7]);
+        frames.resize(static_cast<size_t>(f.pic_len) * nfr);
+        in.read(reinterpret_cast<char *>(frames.data()), static_cast<std::streamsize>(frames.size()));
+        if (!in)
+          throw std::runtime_error("--vid-frames is short");
+      }
+      VtxOpts vo;
+      vo.gain = a.gain;
+      vo.centre_i = a.lok_i0;
+      vo.centre_q = a.lok_q0;
+      VideoTx tx(s, vo);
+      tx.start(f);
+      std::printf("{\"ev\":\"armed\",\"mode\":\"fwvid\",\"gain\":%d,\"radius\":%d,\"runs\":%zu,\"dmem\":%zu,"
+                  "\"frames\":%u}\n", vo.gain, tx.radius(), f.runs.size(), f.dmem.size(), nfr);
+      std::fflush(stdout);
+      const auto t0 = Clock::now();
+      const auto deadline = t0 + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(a.seconds));
+      const auto period = std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(1.0 / (fps ? fps : 1)));
+      auto next = t0;
+      uint32_t sent = 0;
+      while (!g_stop && Clock::now() < deadline) {
+        if (!nfr) {
+          std::this_thread::sleep_for(std::chrono::milliseconds(20));
+          continue;
+        }
+        tx.frame(frames.data() + static_cast<size_t>(sent++ % nfr) * f.pic_len); // waits for the previous copy
+        next += period;
+        std::this_thread::sleep_until(std::min(next, deadline));
+      }
+      const auto st = tx.stop();
+      std::printf("{\"ev\":\"fwvid\",\"fields\":%u,\"field_hz\":%.3f,\"line_us\":%.4f,\"copies\":%u,"
+                  "\"copy_us\":%u,\"frames_sent\":%u}\n",
+                  st.fields, st.field_hz, st.field_hz > 0 && lines ? 1e6 / st.field_hz / lines : 0.0, st.copies, st.copy_us, sent);
+    } else if (a.mode == "memprobe") {
+      // No RF: how much DMEM / IMEM the embedded CPU's memories hold (tags written, then read back)
+      Cpu8822b cpu(s.reg());
+      cpu.halt();
+      for (const uint32_t base : {Cpu8822b::kDmemOcp, Cpu8822b::kImemOcp}) {
+        const uint32_t lo = base ? 0x2000u : 0x8000u;
+        std::vector<uint32_t> offs;
+        for (uint32_t o = lo; o < 0x80000u; o += 0x1000u)
+          offs.push_back(o);
+        for (const uint32_t o : offs) {
+          const uint32_t tag = 0x5a000000u | o;
+          s.reg().sram_write(Cpu8822b::kStageDmem, &tag, 4);
+          s.reg().ddma(Cpu8822b::kStageDmem, base + o, 4);
+        }
+        uint32_t first_bad = 0;
+        for (const uint32_t o : offs) {
+          uint32_t v = 0;
+          s.reg().ddma(base + o, Cpu8822b::kStageDmem, 4);
+          s.reg().sram_read(Cpu8822b::kStageDmem, &v, 4);
+          if (v != (0x5a000000u | o)) {
+            first_bad = o;
+            std::printf("{\"ev\":\"memprobe.bad\",\"mem\":\"%s\",\"off\":\"0x%x\",\"read\":\"0x%08x\"}\n",
+                        base ? "dmem" : "imem", o, v);
+            break;
+          }
+        }
+        std::printf("{\"ev\":\"memprobe\",\"mem\":\"%s\",\"ok_below\":\"0x%x\"}\n",
+                    base ? "dmem" : "imem", first_bad ? first_bad : 0x80000u);
+        std::fflush(stdout);
+      }
     } else if (a.mode == "raw") {
       for (const auto &op : a.bb_ops) {
         uint16_t addr;
@@ -1064,14 +1384,20 @@ int main(int argc, char **argv) {
                  "       [--tx-power 0..63] [--fw-reg R --fw-value V --fw-count N]\n"
                  "       fw914sweep: 0x914 low-word sweep firmware\n"
                  "       fwfsk: --fsk-f1 N --fsk-f2 N --fsk-dwell-us N --fsk-amp N\n"
-                 "       fsk: --fsk-f1 N --fsk-f2 N --rate-hz N (host-timed)\n");
+                 "       fsk: --fsk-f1 N --fsk-f2 N --rate-hz N (host-timed)\n"
+                 "       lok: --lok-seq FILE (\"dI dQ lo ms\" lines) [--lok-path 0|1]"
+                 " [--lok-gate 0|1] [--lok-reps N]\n"
+                 "       fwlok: [--lok-path 0|1] [--lok-n 16] [--lok-radius 14] [--lok-dir 1|-1]"
+                 " [--lok-spin N] --fw-count N\n"
+                 "       fwvid: --vid-bin F [--vid-frames F] [--lok-i0 I --lok-q0 Q] (path B, radius 14)\n");
     return 2;
   }
   if (a.mode == "reset")
     return cmd_reset(a);
   if (a.mode == "cw" || a.mode == "cont" || a.mode == "ook" || a.mode == "tone" ||
       a.mode == "raw" || a.mode == "fwbench" || a.mode == "fw914sweep" ||
-      a.mode == "fwfsk" || a.mode == "fsk")
+      a.mode == "fwfsk" || a.mode == "fsk" || a.mode == "lok" || a.mode == "fwlok" ||
+      a.mode == "fwvid" || a.mode == "memprobe")
     return run_tx(a);
   std::fprintf(stderr, "unknown mode %s\n", a.mode.c_str());
   return 2;
